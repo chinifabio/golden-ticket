@@ -194,6 +194,7 @@ mod tests {
             default_country_code: None,
             public_origin: public_origin.map(str::to_string),
             trust_proxy_headers,
+            prefill_path: None,
         }
     }
 

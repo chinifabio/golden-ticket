@@ -4,6 +4,7 @@ mod db;
 mod i18n;
 mod origin;
 mod phone;
+mod prefill;
 mod routes;
 mod token;
 
@@ -30,6 +31,27 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
+    if let Some(ref path) = config.prefill_path {
+        match prefill::load_prefill_entries(path, config.default_country_code.as_deref()) {
+            Ok(Some(entries)) => match db.prefill_contacts(entries).await {
+                Ok((inserted, skipped)) => {
+                    println!("Prefill loaded from '{path}': {inserted} added, {skipped} skipped");
+                }
+                Err(err) => {
+                    eprintln!("failed to import prefill contacts from '{path}': {err}");
+                    std::process::exit(1);
+                }
+            },
+            Ok(None) => {
+                println!("Prefill file '{path}' not found, skipping");
+            }
+            Err(err) => {
+                eprintln!("prefill error: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     let listener = match TcpListener::bind(&config.bind_addr).await {
         Ok(listener) => listener,

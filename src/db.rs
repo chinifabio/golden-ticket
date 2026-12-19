@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS contacts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     phone TEXT NOT NULL UNIQUE,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
     created_at INTEGER NOT NULL
 );
 
@@ -71,6 +72,7 @@ pub struct ContactWithTicket {
     pub id: i64,
     pub name: String,
     pub phone: String,
+    pub enabled: bool,
     pub ticket_id: Option<String>,
     pub sent_at: Option<i64>,
     pub scraped_at: Option<i64>,
@@ -79,6 +81,7 @@ pub struct ContactWithTicket {
 #[derive(Debug, Clone, Serialize)]
 pub struct TicketSummary {
     pub total_contacts: usize,
+    pub enabled_contacts: usize,
     pub total_tickets: usize,
     pub sent_count: usize,
     pub scraped_count: usize,
@@ -121,6 +124,7 @@ impl Db {
         let conn = db.connect()?;
         let _ = conn.busy_timeout(Duration::from_secs(5));
         conn.execute_batch(SCHEMA_SQL).await?;
+        ensure_enabled_column(&conn).await?;
         Ok(Self {
             inner: Arc::new(db),
         })
@@ -132,11 +136,41 @@ impl Db {
         Ok(conn)
     }
 
+    pub async fn prefill_contacts(
+        &self,
+        entries: Vec<(String, String)>,
+    ) -> Result<(usize, usize), DbError> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction().await?;
+        let now = now_unix();
+
+        let mut inserted = 0usize;
+        let mut skipped = 0usize;
+
+        for (name, normalized_phone) in entries {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO contacts (name, phone, enabled, created_at) \
+                     VALUES (?1, ?2, 1, ?3)",
+                )
+                .await?;
+            let changed = stmt.execute((name, normalized_phone, now)).await?;
+            if changed == 0 {
+                skipped += 1;
+            } else {
+                inserted += 1;
+            }
+        }
+
+        tx.commit().await?;
+        Ok((inserted, skipped))
+    }
+
     pub async fn list_admin_state(&self) -> Result<AdminState, DbError> {
         let conn = self.connect()?;
         let mut stmt = conn
             .prepare(
-                "SELECT c.id, c.name, c.phone, t.id, t.sent_at, t.scraped_at, t.is_winner \
+                "SELECT c.id, c.name, c.phone, c.enabled, t.id, t.sent_at, t.scraped_at, t.is_winner \
                  FROM contacts c \
                  LEFT JOIN tickets t ON t.contact_id = c.id \
                  ORDER BY c.id ASC",
@@ -145,6 +179,7 @@ impl Db {
         let mut rows = stmt.query(()).await?;
 
         let mut contacts = Vec::new();
+        let mut enabled_contacts = 0usize;
         let mut total_tickets = 0usize;
         let mut sent_count = 0usize;
         let mut scraped_count = 0usize;
@@ -154,11 +189,15 @@ impl Db {
             let id = col_i64(&row, 0)?;
             let name = col_string(&row, 1)?;
             let phone = col_string(&row, 2)?;
-            let ticket_id = col_opt_string(&row, 3)?;
-            let sent_at = col_opt_i64(&row, 4)?;
-            let scraped_at = col_opt_i64(&row, 5)?;
-            let is_winner = col_opt_i64(&row, 6)?.unwrap_or(0) == 1;
+            let enabled = col_i64(&row, 3)? == 1;
+            let ticket_id = col_opt_string(&row, 4)?;
+            let sent_at = col_opt_i64(&row, 5)?;
+            let scraped_at = col_opt_i64(&row, 6)?;
+            let is_winner = col_opt_i64(&row, 7)?.unwrap_or(0) == 1;
 
+            if enabled {
+                enabled_contacts += 1;
+            }
             if ticket_id.is_some() {
                 total_tickets += 1;
             }
@@ -176,6 +215,7 @@ impl Db {
                 id,
                 name,
                 phone,
+                enabled,
                 ticket_id,
                 sent_at,
                 scraped_at,
@@ -184,6 +224,7 @@ impl Db {
 
         let summary = TicketSummary {
             total_contacts: contacts.len(),
+            enabled_contacts,
             total_tickets,
             sent_count,
             scraped_count,
@@ -224,7 +265,8 @@ impl Db {
 
             let mut stmt = tx
                 .prepare(
-                    "INSERT OR IGNORE INTO contacts (name, phone, created_at) VALUES (?1, ?2, ?3)",
+                    "INSERT OR IGNORE INTO contacts (name, phone, enabled, created_at) \
+                     VALUES (?1, ?2, 1, ?3)",
                 )
                 .await?;
             let changed = stmt.execute((name, normalized_phone, now)).await?;
@@ -260,13 +302,40 @@ impl Db {
         Ok(deleted > 0)
     }
 
+    pub async fn set_contact_enabled(
+        &self,
+        contact_id: i64,
+        enabled: bool,
+    ) -> Result<bool, DbError> {
+        let conn = self.connect()?;
+        let flag = if enabled { 1i64 } else { 0i64 };
+        let changed = conn
+            .execute(
+                "UPDATE contacts SET enabled = ?1 WHERE id = ?2",
+                (flag, contact_id),
+            )
+            .await?;
+        Ok(changed > 0)
+    }
+
+    pub async fn set_all_contacts_enabled(&self, enabled: bool) -> Result<u64, DbError> {
+        let conn = self.connect()?;
+        let flag = if enabled { 1i64 } else { 0i64 };
+        let changed = conn
+            .execute("UPDATE contacts SET enabled = ?1", [flag])
+            .await?;
+        Ok(changed)
+    }
+
     pub async fn generate_tickets(&self) -> Result<usize, DbError> {
         let mut conn = self.connect()?;
         let tx = conn.transaction().await?;
 
         let mut contact_ids = Vec::new();
         {
-            let mut stmt = tx.prepare("SELECT id FROM contacts ORDER BY id ASC").await?;
+            let mut stmt = tx
+                .prepare("SELECT id FROM contacts WHERE enabled = 1 ORDER BY id ASC")
+                .await?;
             let mut rows = stmt.query(()).await?;
             while let Some(row) = rows.next().await? {
                 contact_ids.push(col_i64(&row, 0)?);
@@ -375,6 +444,29 @@ impl Db {
     }
 }
 
+async fn ensure_enabled_column(conn: &Connection) -> Result<(), DbError> {
+    let mut stmt = conn.prepare("PRAGMA table_info(contacts)").await?;
+    let mut rows = stmt.query(()).await?;
+    let mut has_enabled = false;
+    while let Some(row) = rows.next().await? {
+        if col_string(&row, 1)? == "enabled" {
+            has_enabled = true;
+            break;
+        }
+    }
+    drop(rows);
+    drop(stmt);
+
+    if !has_enabled {
+        conn.execute(
+            "ALTER TABLE contacts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
+            (),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -417,5 +509,82 @@ fn col_opt_string(row: &Row, idx: usize) -> Result<Option<String>, DbError> {
         other => Err(DbError::UnexpectedRow(format!(
             "expected nullable TEXT at column {idx}, got {other:?}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn migrates_existing_contacts_table_without_enabled_column() {
+        let raw_db = Builder::new_local(":memory:").build().await.unwrap();
+        let conn = raw_db.connect().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL
+            );
+            INSERT INTO contacts (name, phone, created_at) VALUES ('Legacy', '393331112222', 1);",
+        )
+        .await
+        .unwrap();
+
+        conn.execute_batch(SCHEMA_SQL).await.unwrap();
+        ensure_enabled_column(&conn).await.unwrap();
+        // Idempotent second call
+        ensure_enabled_column(&conn).await.unwrap();
+
+        let db = Db {
+            inner: Arc::new(raw_db),
+        };
+        let state = db.list_admin_state().await.unwrap();
+        assert_eq!(state.contacts.len(), 1);
+        assert!(state.contacts[0].enabled);
+        assert_eq!(state.summary.enabled_contacts, 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn prefill_inserts_enabled_and_preserves_existing_state() {
+        let db = Db::open(":memory:").await.unwrap();
+        let (inserted, skipped) = db
+            .prefill_contacts(vec![
+                ("Alice".to_string(), "393331112222".to_string()),
+                ("Bob".to_string(), "393472223333".to_string()),
+            ])
+            .await
+            .unwrap();
+        assert_eq!((inserted, skipped), (2, 0));
+
+        let state = db.list_admin_state().await.unwrap();
+        let alice_id = state.contacts[0].id;
+        db.set_contact_enabled(alice_id, false).await.unwrap();
+        db.generate_tickets().await.unwrap();
+
+        // Re-running prefill skips existing contacts and adds only new ones
+        let (inserted2, skipped2) = db
+            .prefill_contacts(vec![
+                ("Alice Renamed".to_string(), "393331112222".to_string()),
+                ("Bob".to_string(), "393472223333".to_string()),
+                ("Carol".to_string(), "393924445555".to_string()),
+            ])
+            .await
+            .unwrap();
+        assert_eq!((inserted2, skipped2), (1, 2));
+
+        let after = db.list_admin_state().await.unwrap();
+        assert_eq!(after.contacts.len(), 3);
+        let alice = after.contacts.iter().find(|c| c.id == alice_id).unwrap();
+        assert_eq!(alice.name, "Alice");
+        assert!(!alice.enabled);
+        assert!(alice.ticket_id.is_none());
+        let bob = after.contacts.iter().find(|c| c.name == "Bob").unwrap();
+        assert!(bob.enabled);
+        assert!(bob.ticket_id.is_some());
+        let carol = after.contacts.iter().find(|c| c.name == "Carol").unwrap();
+        assert!(carol.enabled);
+        assert!(carol.ticket_id.is_none());
     }
 }

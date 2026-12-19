@@ -8,6 +8,7 @@ pub struct Config {
     pub default_country_code: Option<String>,
     pub public_origin: Option<String>,
     pub trust_proxy_headers: bool,
+    pub prefill_path: Option<String>,
 }
 
 impl Config {
@@ -59,6 +60,11 @@ impl Config {
                 )
             });
 
+        let prefill_path = std::env::var("PREFILL_PATH")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         Ok(Self {
             admin_password,
             database_path,
@@ -66,6 +72,7 @@ impl Config {
             default_country_code,
             public_origin,
             trust_proxy_headers,
+            prefill_path,
         })
     }
 }

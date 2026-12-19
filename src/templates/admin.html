@@ -111,14 +111,40 @@
     .btn-secondary { background: #f1f5f9; color: var(--text); border-color: var(--border); }
     .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
 
-    .btn-danger {
-      background: transparent;
-      color: var(--danger);
-      border-color: #fecaca;
-      padding: 0.45rem 0.7rem;
+    .btn-enable {
+      background: #fff;
+      color: var(--accent-hover);
+      border-color: #fcd34d;
+      padding: 0.45rem 0.75rem;
       font-size: 0.85rem;
     }
-    .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
+    .btn-enable:hover:not(:disabled) { background: var(--warn-bg); }
+
+    .btn-toggle-off {
+      background: #f1f5f9;
+      color: var(--text);
+      border-color: var(--border);
+      padding: 0.45rem 0.75rem;
+      font-size: 0.85rem;
+    }
+    .btn-toggle-off:hover:not(:disabled) { background: #e2e8f0; }
+
+    .bulk-controls {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .bulk-controls button {
+      padding: 0.42rem 0.8rem;
+      font-size: 0.84rem;
+    }
+
+    .list-hint {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
 
     .manual-form {
       display: grid;
@@ -176,6 +202,8 @@
     }
 
     .contact-row {
+      position: relative;
+      overflow: hidden;
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 0.75rem 0.9rem;
@@ -184,6 +212,43 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.75rem;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    .contact-row::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(220, 38, 38, 0.14);
+      transform: scaleX(0);
+      transform-origin: left center;
+      pointer-events: none;
+    }
+
+    .contact-row.holding {
+      border-color: #fca5a5;
+    }
+
+    .contact-row.holding::before {
+      transform: scaleX(1);
+      transition: transform 650ms linear;
+    }
+
+    .contact-row > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .contact-row.disabled {
+      opacity: 0.58;
+      background: #f8fafc;
+    }
+
+    .contact-row.disabled .contact-name {
+      text-decoration: line-through;
+      color: var(--muted);
     }
 
     .contact-info {
@@ -297,7 +362,13 @@
 
       <div id="manual-container"></div>
 
+      <div id="bulk-controls" class="bulk-controls" style="display:none;">
+        <button type="button" id="enable-all-btn" class="btn-secondary"></button>
+        <button type="button" id="disable-all-btn" class="btn-secondary"></button>
+      </div>
+
       <ul id="contacts-list" class="contacts-list"></ul>
+      <p id="long-press-hint" class="list-hint" style="display:none;"></p>
       <div id="contacts-empty" class="empty-state" style="display:none;"></div>
     </section>
 
@@ -309,6 +380,10 @@
         <div class="stat-box">
           <div class="stat-label" id="label-contacts"></div>
           <div class="stat-value" id="stat-contacts">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label" id="label-enabled"></div>
+          <div class="stat-value" id="stat-enabled">0</div>
         </div>
         <div class="stat-box">
           <div class="stat-label" id="label-tickets"></div>
@@ -346,6 +421,7 @@
         contacts: [],
         summary: {
           total_contacts: 0,
+          enabled_contacts: 0,
           total_tickets: 0,
           sent_count: 0,
           scraped_count: 0,
@@ -362,6 +438,10 @@
       const ticketsBanner = document.getElementById('tickets-banner');
       const contactsList = document.getElementById('contacts-list');
       const contactsEmpty = document.getElementById('contacts-empty');
+      const bulkControls = document.getElementById('bulk-controls');
+      const enableAllBtn = document.getElementById('enable-all-btn');
+      const disableAllBtn = document.getElementById('disable-all-btn');
+      const longPressHint = document.getElementById('long-press-hint');
       const pickerContainer = document.getElementById('picker-container');
       const pickBtn = document.getElementById('pick-contacts-btn');
       const manualContainer = document.getElementById('manual-container');
@@ -376,9 +456,13 @@
         httpWarning.textContent = T.http_warning;
         document.getElementById('contacts-heading').textContent = T.contacts_heading;
         pickBtn.textContent = T.pick_contacts;
+        enableAllBtn.textContent = T.enable_all;
+        disableAllBtn.textContent = T.disable_all;
+        longPressHint.textContent = T.long_press_hint;
         contactsEmpty.textContent = T.empty_contacts;
         document.getElementById('tickets-heading').textContent = T.tickets_heading;
         document.getElementById('label-contacts').textContent = T.stat_contacts;
+        document.getElementById('label-enabled').textContent = T.stat_enabled;
         document.getElementById('label-tickets').textContent = T.stat_tickets;
         document.getElementById('label-sent').textContent = T.stat_sent;
         document.getElementById('label-scraped').textContent = T.stat_scraped;
@@ -551,18 +635,115 @@
         return badge;
       }
 
+      async function setAllContactsEnabled(enabled) {
+        enableAllBtn.disabled = true;
+        disableAllBtn.disabled = true;
+        try {
+          const res = await fetch('/api/contacts/enabled', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled }),
+          });
+          if (!res.ok) {
+            showBanner(contactsBanner, T.toggle_error, 'err');
+            return;
+          }
+          await loadState();
+        } catch {
+          showBanner(contactsBanner, T.network_toggle_error, 'err');
+        } finally {
+          enableAllBtn.disabled = false;
+          disableAllBtn.disabled = false;
+        }
+      }
+
+      enableAllBtn.addEventListener('click', () => setAllContactsEnabled(true));
+      disableAllBtn.addEventListener('click', () => setAllContactsEnabled(false));
+
+      const LONG_PRESS_MS = 650;
+      const LONG_PRESS_MOVE_PX = 10;
+
+      function attachLongPressDelete(li, contact) {
+        let timer = null;
+        let startX = 0;
+        let startY = 0;
+        let activePointerId = null;
+
+        function cancel() {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          activePointerId = null;
+          li.classList.remove('holding');
+        }
+
+        li.addEventListener('pointerdown', (ev) => {
+          if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+          if (ev.target.closest('button, a, input')) return;
+          cancel();
+          startX = ev.clientX;
+          startY = ev.clientY;
+          activePointerId = ev.pointerId;
+          // Force reflow so rapid re-press restarts the fill animation cleanly
+          void li.offsetWidth;
+          li.classList.add('holding');
+          timer = setTimeout(async () => {
+            cancel();
+            const promptMsg = contact.ticket_id
+              ? fmt(T.confirm_delete_with_ticket, { name: contact.name })
+              : fmt(T.confirm_delete, { name: contact.name });
+            if (!window.confirm(promptMsg)) return;
+            try {
+              const res = await fetch(`/api/contacts/${contact.id}`, { method: 'DELETE' });
+              if (!res.ok) {
+                showBanner(contactsBanner, T.delete_error, 'err');
+                return;
+              }
+              hideWinnerPanel();
+              await loadState();
+            } catch {
+              showBanner(contactsBanner, T.network_delete_error, 'err');
+            }
+          }, LONG_PRESS_MS);
+        });
+
+        li.addEventListener('pointermove', (ev) => {
+          if (timer === null || ev.pointerId !== activePointerId) return;
+          if (
+            Math.abs(ev.clientX - startX) > LONG_PRESS_MOVE_PX ||
+            Math.abs(ev.clientY - startY) > LONG_PRESS_MOVE_PX
+          ) {
+            cancel();
+          }
+        });
+
+        li.addEventListener('pointerup', cancel);
+        li.addEventListener('pointercancel', cancel);
+        li.addEventListener('pointerleave', cancel);
+        li.addEventListener('contextmenu', (ev) => {
+          if (!ev.target.closest('button, a, input')) {
+            ev.preventDefault();
+          }
+        });
+      }
+
       function render() {
         contactsList.textContent = '';
 
         if (state.contacts.length === 0) {
           contactsEmpty.style.display = 'block';
+          bulkControls.style.display = 'none';
+          longPressHint.style.display = 'none';
         } else {
           contactsEmpty.style.display = 'none';
+          bulkControls.style.display = 'flex';
+          longPressHint.style.display = 'block';
           const origin = state.public_origin || window.location.origin;
 
           for (const contact of state.contacts) {
             const li = document.createElement('li');
-            li.className = 'contact-row';
+            li.className = contact.enabled ? 'contact-row' : 'contact-row disabled';
 
             const info = document.createElement('div');
             info.className = 'contact-info';
@@ -598,28 +779,32 @@
               actions.appendChild(sendLink);
             }
 
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'btn-danger';
-            delBtn.textContent = T.delete;
-            delBtn.addEventListener('click', async () => {
-              const promptMsg = contact.ticket_id
-                ? fmt(T.confirm_delete_with_ticket, { name: contact.name })
-                : fmt(T.confirm_delete, { name: contact.name });
-              if (!window.confirm(promptMsg)) return;
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = contact.enabled ? 'btn-toggle-off' : 'btn-enable';
+            toggleBtn.textContent = contact.enabled ? T.disable : T.enable;
+            toggleBtn.addEventListener('click', async () => {
+              toggleBtn.disabled = true;
               try {
-                const res = await fetch(`/api/contacts/${contact.id}`, { method: 'DELETE' });
+                const res = await fetch(`/api/contacts/${contact.id}/enabled`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ enabled: !contact.enabled }),
+                });
                 if (!res.ok) {
-                  showBanner(contactsBanner, T.delete_error, 'err');
+                  showBanner(contactsBanner, T.toggle_error, 'err');
                   return;
                 }
-                hideWinnerPanel();
                 await loadState();
               } catch {
-                showBanner(contactsBanner, T.network_delete_error, 'err');
+                showBanner(contactsBanner, T.network_toggle_error, 'err');
+              } finally {
+                toggleBtn.disabled = false;
               }
             });
-            actions.appendChild(delBtn);
+            actions.appendChild(toggleBtn);
+
+            attachLongPressDelete(li, contact);
 
             li.append(info, actions);
             contactsList.appendChild(li);
@@ -628,12 +813,13 @@
 
         const s = state.summary;
         document.getElementById('stat-contacts').textContent = String(s.total_contacts);
+        document.getElementById('stat-enabled').textContent = String(s.enabled_contacts);
         document.getElementById('stat-tickets').textContent = String(s.total_tickets);
         document.getElementById('stat-sent').textContent = String(s.sent_count);
         document.getElementById('stat-scraped').textContent = `${s.scraped_count} / ${s.total_tickets}`;
         document.getElementById('stat-winner-scraped').textContent = s.winner_scraped ? T.yes : T.no;
 
-        generateBtn.disabled = s.total_contacts === 0;
+        generateBtn.disabled = s.enabled_contacts === 0;
         generateBtn.textContent = s.total_tickets > 0 ? T.regenerate : T.generate;
         revealWinnerBtn.style.display = s.total_tickets > 0 ? 'inline-flex' : 'none';
         revealWinnerBtn.textContent = winnerVisible ? T.hide_winner : T.reveal_winner;
@@ -664,7 +850,7 @@
       }
 
       generateBtn.addEventListener('click', async () => {
-        if (state.summary.total_contacts === 0) return;
+        if (state.summary.enabled_contacts === 0) return;
         if (state.summary.total_tickets > 0) {
           if (!window.confirm(T.confirm_regenerate)) return;
         }
@@ -683,7 +869,7 @@
         } catch {
           showBanner(ticketsBanner, T.network_generate_error, 'err');
         } finally {
-          generateBtn.disabled = state.summary.total_contacts === 0;
+          generateBtn.disabled = state.summary.enabled_contacts === 0;
         }
       });
 

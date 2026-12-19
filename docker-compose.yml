@@ -34,8 +34,10 @@ services:
       - DEFAULT_COUNTRY_CODE=${DEFAULT_COUNTRY_CODE:-}
       - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:-}
       - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}
+      - PREFILL_PATH=${PREFILL_PATH:-/config/prefill.json}
     volumes:
       - ticket-data:/data
+      - ./prefill.json:/config/prefill.json:ro
 
 volumes:
   tailscale-state:

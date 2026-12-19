@@ -43,6 +43,11 @@ struct ContactInput {
     phone: String,
 }
 
+#[derive(Deserialize)]
+struct SetEnabledRequest {
+    enabled: bool,
+}
+
 #[derive(Serialize)]
 struct GenerateResponse {
     generated_count: usize,
@@ -68,7 +73,9 @@ pub fn router(state: AppState) -> Router {
         .route("/admin", get(admin_page))
         .route("/api/admin/state", get(get_admin_state))
         .route("/api/contacts", post(add_contacts))
+        .route("/api/contacts/enabled", post(set_all_contacts_enabled))
         .route("/api/contacts/{id}", delete(delete_contact))
+        .route("/api/contacts/{id}/enabled", post(set_contact_enabled))
         .route("/api/tickets/generate", post(generate_tickets))
         .route("/api/tickets/{id}/sent", post(mark_ticket_sent))
         .route("/api/admin/winner", get(get_winner))
@@ -229,6 +236,32 @@ async fn delete_contact(
     }
 }
 
+async fn set_contact_enabled(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(payload): Json<SetEnabledRequest>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
+    match state.db.set_contact_enabled(id, payload.enabled).await {
+        Ok(true) => Json(OkResponse { ok: true }).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, lang.contact_not_found()).into_response(),
+        Err(err) => db_err_response(err, lang),
+    }
+}
+
+async fn set_all_contacts_enabled(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<SetEnabledRequest>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
+    match state.db.set_all_contacts_enabled(payload.enabled).await {
+        Ok(_) => Json(OkResponse { ok: true }).into_response(),
+        Err(err) => db_err_response(err, lang),
+    }
+}
+
 async fn generate_tickets(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let lang = i18n::resolve_lang(&headers);
     match state.db.generate_tickets().await {
@@ -335,6 +368,7 @@ mod tests {
             default_country_code: Some("39".to_string()),
             public_origin: Some("https://tickets.example.test".to_string()),
             trust_proxy_headers: false,
+            prefill_path: None,
         })
         .await
     }
@@ -599,6 +633,7 @@ mod tests {
             default_country_code: Some("39".to_string()),
             public_origin: None,
             trust_proxy_headers: true,
+            prefill_path: None,
         })
         .await;
 
@@ -731,7 +766,7 @@ mod tests {
         )
         .await;
         assert_eq!(gen_en.status, 400);
-        assert!(gen_en.body.contains("zero contacts"));
+        assert!(gen_en.body.contains("zero enabled contacts"));
 
         // Winning & losing tickets in English via Accept-Language
         send_request(
@@ -787,5 +822,116 @@ mod tests {
         assert_eq!(lose_en.status, 200);
         assert!(lose_en.body.contains("YOU LOSE"));
         assert!(!lose_en.body.to_lowercase().contains("golden ticket"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn enable_disable_contacts_controls_ticket_generation() {
+        let addr = spawn_test_server().await;
+
+        send_request(
+            addr,
+            "POST",
+            "/api/contacts",
+            Some(AUTH_HEADER),
+            Some(r#"{"contacts":[
+                {"name":"Alice","phone":"+393331110001"},
+                {"name":"Bob","phone":"+393331110002"},
+                {"name":"Carol","phone":"+393331110003"}
+            ]}"#),
+        )
+        .await;
+
+        let s0: serde_json::Value = serde_json::from_str(
+            &send_request(addr, "GET", "/api/admin/state", Some(AUTH_HEADER), None)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert_eq!(s0["summary"]["enabled_contacts"], 3);
+        let alice_id = s0["contacts"][0]["id"].as_i64().unwrap();
+
+        // Generate tickets for all 3
+        let g1 = send_request(addr, "POST", "/api/tickets/generate", Some(AUTH_HEADER), None).await;
+        assert_eq!(g1.status, 200);
+
+        // Disable Alice: existing ticket must remain intact
+        let dis = send_request(
+            addr,
+            "POST",
+            &format!("/api/contacts/{alice_id}/enabled"),
+            Some(AUTH_HEADER),
+            Some(r#"{"enabled":false}"#),
+        )
+        .await;
+        assert_eq!(dis.status, 200);
+
+        let s1: serde_json::Value = serde_json::from_str(
+            &send_request(addr, "GET", "/api/admin/state", Some(AUTH_HEADER), None)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert_eq!(s1["summary"]["enabled_contacts"], 2);
+        assert_eq!(s1["summary"]["total_tickets"], 3);
+        assert_eq!(s1["contacts"][0]["enabled"], false);
+        assert!(s1["contacts"][0]["ticket_id"].is_string());
+
+        // Unknown contact returns 404
+        let missing = send_request(
+            addr,
+            "POST",
+            "/api/contacts/9999/enabled",
+            Some(AUTH_HEADER),
+            Some(r#"{"enabled":false}"#),
+        )
+        .await;
+        assert_eq!(missing.status, 404);
+
+        // Regenerate: only 2 enabled contacts receive tickets
+        let g2 = send_request(addr, "POST", "/api/tickets/generate", Some(AUTH_HEADER), None).await;
+        assert_eq!(g2.status, 200);
+        let g2_json: serde_json::Value = serde_json::from_str(&g2.body).unwrap();
+        assert_eq!(g2_json["generated_count"], 2);
+
+        let s2: serde_json::Value = serde_json::from_str(
+            &send_request(addr, "GET", "/api/admin/state", Some(AUTH_HEADER), None)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert!(s2["contacts"][0]["ticket_id"].is_null());
+        assert!(s2["contacts"][1]["ticket_id"].is_string());
+        assert!(s2["contacts"][2]["ticket_id"].is_string());
+
+        // Disable all -> generate fails with 400
+        let dis_all = send_request(
+            addr,
+            "POST",
+            "/api/contacts/enabled",
+            Some(AUTH_HEADER),
+            Some(r#"{"enabled":false}"#),
+        )
+        .await;
+        assert_eq!(dis_all.status, 200);
+
+        let g_none =
+            send_request(addr, "POST", "/api/tickets/generate", Some(AUTH_HEADER), None).await;
+        assert_eq!(g_none.status, 400);
+
+        // Enable all -> generate includes all 3 again
+        let en_all = send_request(
+            addr,
+            "POST",
+            "/api/contacts/enabled",
+            Some(AUTH_HEADER),
+            Some(r#"{"enabled":true}"#),
+        )
+        .await;
+        assert_eq!(en_all.status, 200);
+
+        let g3 = send_request(addr, "POST", "/api/tickets/generate", Some(AUTH_HEADER), None).await;
+        assert_eq!(g3.status, 200);
+        let g3_json: serde_json::Value = serde_json::from_str(&g3.body).unwrap();
+        assert_eq!(g3_json["generated_count"], 3);
     }
 }
