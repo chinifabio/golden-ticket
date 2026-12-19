@@ -1,10 +1,17 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneError {
+    Empty,
+    NoDigits,
+    InvalidLength,
+}
+
 pub fn normalize_phone(
     raw: &str,
     default_country_code: Option<&str>,
-) -> Result<String, &'static str> {
+) -> Result<String, PhoneError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("numero di telefono vuoto");
+        return Err(PhoneError::Empty);
     }
 
     let has_plus = trimmed.starts_with('+');
@@ -12,7 +19,7 @@ pub fn normalize_phone(
     let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
 
     if digits.is_empty() {
-        return Err("il numero di telefono non contiene cifre");
+        return Err(PhoneError::NoDigits);
     }
 
     let normalized = if has_plus {
@@ -29,7 +36,7 @@ pub fn normalize_phone(
     };
 
     if normalized.len() < 6 || normalized.len() > 15 {
-        return Err("il numero di telefono deve avere tra 6 e 15 cifre");
+        return Err(PhoneError::InvalidLength);
     }
 
     Ok(normalized)
@@ -77,10 +84,22 @@ mod tests {
 
     #[test]
     fn rejects_invalid_numbers() {
-        assert!(normalize_phone("", Some("39")).is_err());
-        assert!(normalize_phone("   ---  ", Some("39")).is_err());
-        assert!(normalize_phone("12345", None).is_err());
-        assert!(normalize_phone("00123", None).is_err());
-        assert!(normalize_phone("+1234567890123456", None).is_err());
+        assert_eq!(normalize_phone("", Some("39")), Err(PhoneError::Empty));
+        assert_eq!(
+            normalize_phone("   ---  ", Some("39")),
+            Err(PhoneError::NoDigits)
+        );
+        assert_eq!(
+            normalize_phone("12345", None),
+            Err(PhoneError::InvalidLength)
+        );
+        assert_eq!(
+            normalize_phone("00123", None),
+            Err(PhoneError::InvalidLength)
+        );
+        assert_eq!(
+            normalize_phone("+1234567890123456", None),
+            Err(PhoneError::InvalidLength)
+        );
     }
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use turso::{Builder, Connection, Database, Row, Value};
 
+use crate::i18n::Lang;
 use crate::phone;
 use crate::token;
 
@@ -196,6 +197,7 @@ impl Db {
         &self,
         items: Vec<(String, String)>,
         default_country_code: Option<&str>,
+        lang: Lang,
     ) -> Result<AddContactsResult, DbError> {
         let mut conn = self.connect()?;
         let tx = conn.transaction().await?;
@@ -208,14 +210,14 @@ impl Db {
         for (raw_name, raw_phone) in items {
             let name = raw_name.trim().to_string();
             if name.is_empty() {
-                errors.push(format!("Contatto ignorato: nome vuoto ({raw_phone})"));
+                errors.push(lang.empty_name(&raw_phone));
                 continue;
             }
 
             let normalized_phone = match phone::normalize_phone(&raw_phone, default_country_code) {
                 Ok(p) => p,
-                Err(msg) => {
-                    errors.push(format!("{name}: {msg} ({raw_phone})"));
+                Err(err) => {
+                    errors.push(format!("{name}: {} ({raw_phone})", lang.phone_error(err)));
                     continue;
                 }
             };

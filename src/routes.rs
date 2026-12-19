@@ -11,30 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::auth;
 use crate::config::Config;
 use crate::db::{ContactWithTicket, Db, DbError, TicketSummary};
+use crate::i18n::{self, Lang};
 use crate::origin::{self, ResolvedOrigin};
 
 const ADMIN_HTML: &str = include_str!("templates/admin.html");
 const TICKET_HTML: &str = include_str!("templates/ticket.html");
-
-const NOT_FOUND_HTML: &str = r#"<!DOCTYPE html>
-<html lang="it">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ticket non trovato</title>
-  <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f172a; color: #e2e8f0; font-family: system-ui, sans-serif; text-align: center; padding: 1.5rem; }
-    h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
-    p { margin: 0; color: #94a3b8; }
-  </style>
-</head>
-<body>
-  <div>
-    <h1>Ticket non trovato</h1>
-    <p>Questo link potrebbe non essere valido o essere stato sostituito da una nuova estrazione.</p>
-  </div>
-</body>
-</html>"#;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -151,7 +132,8 @@ async fn check_admin_origin(
             .and_then(|v| v.to_str().ok())
         {
             if !origin::is_allowed_origin(origin_hdr, req.headers(), &state.config) {
-                return (StatusCode::FORBIDDEN, "Origine non consentita").into_response();
+                let lang = i18n::resolve_lang(req.headers());
+                return (StatusCode::FORBIDDEN, lang.origin_forbidden()).into_response();
             }
         }
     }
@@ -174,12 +156,12 @@ fn no_store_html(status: StatusCode, body: String) -> Response {
         .into_response()
 }
 
-fn db_err_response(err: DbError) -> Response {
+fn db_err_response(err: DbError, lang: Lang) -> Response {
     match err {
-        DbError::NoContacts => (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
+        DbError::NoContacts => (StatusCode::BAD_REQUEST, lang.no_contacts()).into_response(),
         other => {
             eprintln!("internal error: {other}");
-            (StatusCode::INTERNAL_SERVER_ERROR, "Errore interno del server").into_response()
+            (StatusCode::INTERNAL_SERVER_ERROR, lang.internal_error()).into_response()
         }
     }
 }
@@ -188,11 +170,16 @@ async fn root_redirect() -> Redirect {
     Redirect::to("/admin")
 }
 
-async fn admin_page() -> Response {
-    no_store_html(StatusCode::OK, ADMIN_HTML.to_string())
+async fn admin_page(headers: HeaderMap) -> Response {
+    let lang = i18n::resolve_lang(&headers);
+    let html = ADMIN_HTML
+        .replace("__LANG__", lang.code())
+        .replace("__I18N_JSON__", &lang.admin_strings_json());
+    no_store_html(StatusCode::OK, html)
 }
 
 async fn get_admin_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     let resolved = origin::resolve_public_origin(&headers, &state.config);
     match state.db.list_admin_state().await {
         Ok(admin_state) => Json(AdminStateResponse {
@@ -203,14 +190,16 @@ async fn get_admin_state(State(state): State<AppState>, headers: HeaderMap) -> R
             is_https: resolved.as_ref().is_some_and(ResolvedOrigin::is_https),
         })
         .into_response(),
-        Err(err) => db_err_response(err),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
 async fn add_contacts(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<AddContactsRequest>,
 ) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     let items: Vec<(String, String)> = payload
         .contacts
         .into_iter()
@@ -219,66 +208,80 @@ async fn add_contacts(
 
     match state
         .db
-        .add_contacts(items, state.config.default_country_code.as_deref())
+        .add_contacts(items, state.config.default_country_code.as_deref(), lang)
         .await
     {
         Ok(result) => (StatusCode::OK, Json(result)).into_response(),
-        Err(err) => db_err_response(err),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn delete_contact(State(state): State<AppState>, Path(id): Path<i64>) -> Response {
+async fn delete_contact(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     match state.db.delete_contact(id).await {
         Ok(true) => Json(OkResponse { ok: true }).into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "Contatto non trovato").into_response(),
-        Err(err) => db_err_response(err),
+        Ok(false) => (StatusCode::NOT_FOUND, lang.contact_not_found()).into_response(),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn generate_tickets(State(state): State<AppState>) -> Response {
+async fn generate_tickets(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     match state.db.generate_tickets().await {
         Ok(generated_count) => (StatusCode::OK, Json(GenerateResponse { generated_count }))
             .into_response(),
-        Err(err) => db_err_response(err),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn mark_ticket_sent(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn mark_ticket_sent(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     match state.db.mark_ticket_sent(&id).await {
         Ok(true) => Json(OkResponse { ok: true }).into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "Ticket non trovato").into_response(),
-        Err(err) => db_err_response(err),
+        Ok(false) => (StatusCode::NOT_FOUND, lang.ticket_not_found()).into_response(),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn get_winner(State(state): State<AppState>) -> Response {
+async fn get_winner(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     match state.db.get_winner().await {
         Ok(Some(winner)) => Json(winner).into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "Nessun ticket vincente presente").into_response(),
-        Err(err) => db_err_response(err),
+        Ok(None) => (StatusCode::NOT_FOUND, lang.no_winner()).into_response(),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn get_ticket_page(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn get_ticket_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
+
     match state.db.get_ticket_public(&id).await {
         Ok(Some(ticket)) => {
-            let (outcome_class, outcome_title, outcome_subtitle) = if ticket.is_winner {
-                ("win", "HAI VINTO!", "Ticket vincente")
-            } else {
-                ("lose", "HAI PERSO", "Ritenta la prossima volta")
-            };
-
+            let (outcome_class, outcome_title, outcome_subtitle) =
+                lang.outcome_copy(ticket.is_winner);
             let is_scraped = ticket.scraped_at.is_some();
-            let (scratch_canvas, hint_text) = if is_scraped {
-                ("", "Già grattato!")
+            let scratch_canvas = if is_scraped {
+                ""
             } else {
-                (
-                    r#"<canvas id="scratch-canvas"></canvas>"#,
-                    "Gratta il riquadro grigio per scoprire il tuo ticket.",
-                )
+                r#"<canvas id="scratch-canvas"></canvas>"#
             };
+            let hint_text = lang.ticket_hint(is_scraped);
 
             let html = TICKET_HTML
+                .replace("__LANG__", lang.code())
+                .replace("__I18N_JSON__", &lang.ticket_strings_json())
                 .replace("__OUTCOME_CLASS__", outcome_class)
                 .replace("__OUTCOME_TITLE__", outcome_title)
                 .replace("__OUTCOME_SUBTITLE__", outcome_subtitle)
@@ -289,16 +292,21 @@ async fn get_ticket_page(State(state): State<AppState>, Path(id): Path<String>) 
 
             no_store_html(StatusCode::OK, html)
         }
-        Ok(None) => no_store_html(StatusCode::NOT_FOUND, NOT_FOUND_HTML.to_string()),
-        Err(err) => db_err_response(err),
+        Ok(None) => no_store_html(StatusCode::NOT_FOUND, lang.not_found_html()),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
-async fn scrape_ticket(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn scrape_ticket(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let lang = i18n::resolve_lang(&headers);
     match state.db.mark_ticket_scraped(&id).await {
         Ok(true) => Json(ScrapedResponse { scraped: true }).into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "Ticket non trovato").into_response(),
-        Err(err) => db_err_response(err),
+        Ok(false) => (StatusCode::NOT_FOUND, lang.ticket_not_found()).into_response(),
+        Err(err) => db_err_response(err, lang),
     }
 }
 
@@ -649,5 +657,135 @@ mod tests {
         )
         .await;
         assert_eq!(good.status, 200);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn localization_follows_accept_language_with_italian_fallback() {
+        let addr = spawn_test_server().await;
+
+        // Default (no header) is Italian
+        let admin_it = send_request(addr, "GET", "/admin", Some(AUTH_HEADER), None).await;
+        assert_eq!(admin_it.status, 200);
+        assert!(admin_it.body.contains("<html lang=\"it\">"));
+        assert!(admin_it.body.contains("Seleziona dalla rubrica"));
+        assert!(!admin_it.body.contains("__I18N_JSON__"));
+        assert!(!admin_it.body.to_lowercase().contains("golden ticket"));
+
+        // Unsupported language falls back to Italian
+        let admin_fr = send_request_with_headers(
+            addr,
+            "GET",
+            "/admin",
+            Some(AUTH_HEADER),
+            &[("Accept-Language", "fr-FR,de;q=0.8")],
+            None,
+        )
+        .await;
+        assert_eq!(admin_fr.status, 200);
+        assert!(admin_fr.body.contains("<html lang=\"it\">"));
+        assert!(admin_fr.body.contains("Seleziona dalla rubrica"));
+
+        // Accept-Language: en-US serves English JSON strings
+        let admin_en = send_request_with_headers(
+            addr,
+            "GET",
+            "/admin",
+            Some(AUTH_HEADER),
+            &[("Accept-Language", "en-US,en;q=0.9")],
+            None,
+        )
+        .await;
+        assert_eq!(admin_en.status, 200);
+        assert!(admin_en.body.contains("<html lang=\"en\">"));
+        assert!(admin_en.body.contains("Pick from Contacts"));
+        assert!(!admin_en.body.contains("__I18N_JSON__"));
+        assert!(!admin_en.body.to_lowercase().contains("golden ticket"));
+
+        // 404 follows Accept-Language
+        let nf_it = send_request(addr, "GET", "/ticket/missing", None, None).await;
+        assert_eq!(nf_it.status, 404);
+        assert!(nf_it.body.contains("<html lang=\"it\">"));
+        assert!(nf_it.body.contains("Ticket non trovato"));
+
+        let nf_en = send_request_with_headers(
+            addr,
+            "GET",
+            "/ticket/missing",
+            None,
+            &[("Accept-Language", "en-GB")],
+            None,
+        )
+        .await;
+        assert_eq!(nf_en.status, 404);
+        assert!(nf_en.body.contains("<html lang=\"en\">"));
+        assert!(nf_en.body.contains("Ticket not found"));
+
+        // Localized API error
+        let gen_en = send_request_with_headers(
+            addr,
+            "POST",
+            "/api/tickets/generate",
+            Some(AUTH_HEADER),
+            &[("Accept-Language", "en")],
+            None,
+        )
+        .await;
+        assert_eq!(gen_en.status, 400);
+        assert!(gen_en.body.contains("zero contacts"));
+
+        // Winning & losing tickets in English via Accept-Language
+        send_request(
+            addr,
+            "POST",
+            "/api/contacts",
+            Some(AUTH_HEADER),
+            Some(r#"{"contacts":[{"name":"A","phone":"+393331110001"},{"name":"B","phone":"+393331110002"}]}"#),
+        )
+        .await;
+        send_request(addr, "POST", "/api/tickets/generate", Some(AUTH_HEADER), None).await;
+        let state_resp =
+            send_request(addr, "GET", "/api/admin/state", Some(AUTH_HEADER), None).await;
+        let state_json: serde_json::Value = serde_json::from_str(&state_resp.body).unwrap();
+        let winner_resp =
+            send_request(addr, "GET", "/api/admin/winner", Some(AUTH_HEADER), None).await;
+        let winner_json: serde_json::Value = serde_json::from_str(&winner_resp.body).unwrap();
+        let winner_tid = winner_json["ticket_id"].as_str().unwrap().to_string();
+        let loser_tid = state_json["contacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["ticket_id"].as_str().unwrap())
+            .find(|id| *id != winner_tid)
+            .unwrap()
+            .to_string();
+
+        let win_en = send_request_with_headers(
+            addr,
+            "GET",
+            &format!("/ticket/{winner_tid}"),
+            None,
+            &[("Accept-Language", "en-US,en;q=0.9")],
+            None,
+        )
+        .await;
+        assert_eq!(win_en.status, 200);
+        assert!(win_en.body.contains("<html lang=\"en\">"));
+        assert!(win_en.body.contains("YOU WIN!"));
+        assert!(win_en.body.contains("SCRATCH HERE"));
+        assert!(!win_en.body.contains("__I18N_JSON__"));
+        assert!(!win_en.body.to_lowercase().contains("golden ticket"));
+
+        let lose_en = send_request_with_headers(
+            addr,
+            "GET",
+            &format!("/ticket/{loser_tid}"),
+            None,
+            &[("Accept-Language", "en-US,en;q=0.9")],
+            None,
+        )
+        .await;
+        assert_eq!(lose_en.status, 200);
+        assert!(lose_en.body.contains("YOU LOSE"));
+        assert!(!lose_en.body.to_lowercase().contains("golden ticket"));
     }
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="__LANG__">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
@@ -113,6 +113,7 @@
 
   <script>
     (() => {
+      const T = __I18N_JSON__;
       const TICKET_ID = "__TICKET_ID__";
       const isScraped = __IS_SCRAPED__;
       const canvas = document.getElementById('scratch-canvas');
@@ -132,11 +133,9 @@
       canvas.height = height * dpr;
       ctx.scale(dpr, dpr);
 
-      // Draw gray scratchable foil layer
       ctx.fillStyle = '#9ca3af';
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle diagonal texture lines
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 6;
       for (let x = -height; x < width + height; x += 26) {
@@ -150,7 +149,7 @@
       ctx.font = '800 20px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('GRATTA QUI', width / 2, height / 2);
+      ctx.fillText(T.scratch_prompt, width / 2, height / 2);
 
       let drawing = false;
       let revealed = false;
@@ -202,7 +201,6 @@
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         let transparent = 0;
         let total = 0;
-        // Sample every 8th pixel for fast performance on HiDPI mobile screens
         const step = 4 * 8;
         for (let i = 3; i < img.length; i += step) {
           total += 1;
@@ -214,7 +212,7 @@
         if (total > 0 && transparent / total >= 0.5) {
           revealed = true;
           canvas.classList.add('fading');
-          hint.textContent = 'Ticket svelato!';
+          hint.textContent = T.hint_revealed;
           canvas.addEventListener('transitionend', () => canvas.remove(), { once: true });
         }
       }

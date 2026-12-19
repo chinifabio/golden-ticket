@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="__LANG__">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -281,66 +281,56 @@
 <body>
   <div class="container">
     <header>
-      <h1>Ticket — Admin</h1>
-      <p>Gestisci i contatti, genera i ticket (1 vincente) e invia i link via WhatsApp.</p>
+      <h1 id="page-heading"></h1>
+      <p id="page-subtitle"></p>
     </header>
 
-    <div id="http-warning" class="banner warn" role="alert">
-      Attenzione: connessione HTTP non cifrata. Per la rubrica e la sicurezza delle credenziali, accedi tramite HTTPS.
-    </div>
+    <div id="http-warning" class="banner warn" role="alert"></div>
 
     <section class="card" id="contacts-section">
-      <h2>1. Contatti</h2>
+      <h2 id="contacts-heading"></h2>
       <div id="contacts-banner" class="banner" role="status"></div>
 
       <div id="picker-container" style="display:none;">
-        <button type="button" id="pick-contacts-btn" class="btn-primary" style="width:100%;">
-          Seleziona dalla rubrica
-        </button>
+        <button type="button" id="pick-contacts-btn" class="btn-primary" style="width:100%;"></button>
       </div>
 
       <div id="manual-container"></div>
 
       <ul id="contacts-list" class="contacts-list"></ul>
-      <div id="contacts-empty" class="empty-state" style="display:none;">
-        Nessun contatto presente. Aggiungi i contatti sopra per iniziare.
-      </div>
+      <div id="contacts-empty" class="empty-state" style="display:none;"></div>
     </section>
 
     <section class="card" id="tickets-section">
-      <h2>2. Generazione Ticket</h2>
+      <h2 id="tickets-heading"></h2>
       <div id="tickets-banner" class="banner" role="status"></div>
 
       <div class="stats-grid">
         <div class="stat-box">
-          <div class="stat-label">Contatti</div>
+          <div class="stat-label" id="label-contacts"></div>
           <div class="stat-value" id="stat-contacts">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Ticket</div>
+          <div class="stat-label" id="label-tickets"></div>
           <div class="stat-value" id="stat-tickets">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Inviati</div>
+          <div class="stat-label" id="label-sent"></div>
           <div class="stat-value" id="stat-sent">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Grattati</div>
+          <div class="stat-label" id="label-scraped"></div>
           <div class="stat-value" id="stat-scraped">0 / 0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Vincente grattato</div>
-          <div class="stat-value" id="stat-winner-scraped">No</div>
+          <div class="stat-label" id="label-winner-scraped"></div>
+          <div class="stat-value" id="stat-winner-scraped"></div>
         </div>
       </div>
 
       <div class="gen-actions">
-        <button type="button" id="generate-btn" class="btn-primary" disabled>
-          Genera Ticket
-        </button>
-        <button type="button" id="reveal-winner-btn" class="btn-secondary" style="display:none;">
-          Mostra vincitore
-        </button>
+        <button type="button" id="generate-btn" class="btn-primary" disabled></button>
+        <button type="button" id="reveal-winner-btn" class="btn-secondary" style="display:none;"></button>
       </div>
 
       <div id="winner-panel" class="winner-panel"></div>
@@ -349,6 +339,9 @@
 
   <script>
     (() => {
+      const T = __I18N_JSON__;
+      const fmt = (tpl, vars) => tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+
       const state = {
         contacts: [],
         summary: {
@@ -365,7 +358,6 @@
       let winnerVisible = false;
 
       const httpWarning = document.getElementById('http-warning');
-
       const contactsBanner = document.getElementById('contacts-banner');
       const ticketsBanner = document.getElementById('tickets-banner');
       const contactsList = document.getElementById('contacts-list');
@@ -376,6 +368,25 @@
       const generateBtn = document.getElementById('generate-btn');
       const revealWinnerBtn = document.getElementById('reveal-winner-btn');
       const winnerPanel = document.getElementById('winner-panel');
+
+      function applyStaticText() {
+        document.title = T.title;
+        document.getElementById('page-heading').textContent = T.heading;
+        document.getElementById('page-subtitle').textContent = T.subtitle;
+        httpWarning.textContent = T.http_warning;
+        document.getElementById('contacts-heading').textContent = T.contacts_heading;
+        pickBtn.textContent = T.pick_contacts;
+        contactsEmpty.textContent = T.empty_contacts;
+        document.getElementById('tickets-heading').textContent = T.tickets_heading;
+        document.getElementById('label-contacts').textContent = T.stat_contacts;
+        document.getElementById('label-tickets').textContent = T.stat_tickets;
+        document.getElementById('label-sent').textContent = T.stat_sent;
+        document.getElementById('label-scraped').textContent = T.stat_scraped;
+        document.getElementById('label-winner-scraped').textContent = T.stat_winner_scraped;
+        document.getElementById('stat-winner-scraped').textContent = T.no;
+        generateBtn.textContent = T.generate;
+        revealWinnerBtn.textContent = T.reveal_winner;
+      }
 
       function showBanner(el, message, kind) {
         if (!message) {
@@ -395,11 +406,11 @@
         nameField.className = 'field';
         const nameLabel = document.createElement('label');
         nameLabel.htmlFor = 'manual-name';
-        nameLabel.textContent = 'Nome';
+        nameLabel.textContent = T.name_label;
         const nameInput = document.createElement('input');
         nameInput.id = 'manual-name';
         nameInput.type = 'text';
-        nameInput.placeholder = 'Mario Rossi';
+        nameInput.placeholder = T.name_placeholder;
         nameInput.required = true;
         nameField.append(nameLabel, nameInput);
 
@@ -407,7 +418,7 @@
         phoneField.className = 'field';
         const phoneLabel = document.createElement('label');
         phoneLabel.htmlFor = 'manual-phone';
-        phoneLabel.textContent = 'Numero di telefono';
+        phoneLabel.textContent = T.phone_label;
         const phoneInput = document.createElement('input');
         phoneInput.id = 'manual-phone';
         phoneInput.type = 'tel';
@@ -418,7 +429,7 @@
         const submitBtn = document.createElement('button');
         submitBtn.type = 'submit';
         submitBtn.className = 'btn-secondary';
-        submitBtn.textContent = 'Aggiungi contatto';
+        submitBtn.textContent = T.add_contact_btn;
 
         form.append(nameField, phoneField, submitBtn);
 
@@ -451,7 +462,7 @@
           pickerContainer.style.display = 'block';
           const details = document.createElement('details');
           const summary = document.createElement('summary');
-          summary.textContent = 'Aggiungi manualmente';
+          summary.textContent = T.add_manually;
           details.append(summary, form);
           manualContainer.appendChild(details);
 
@@ -460,7 +471,7 @@
               const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
               const payload = [];
               for (const entry of picked) {
-                const tels = Array.isArray(entry.tel) ? entry.tel.filter(t => t && t.trim()) : [];
+                const tels = Array.isArray(entry.tel) ? entry.tel.filter(x => x && x.trim()) : [];
                 if (tels.length === 0) continue;
                 const phone = tels[0].trim();
                 const names = Array.isArray(entry.name) ? entry.name.filter(n => n && n.trim()) : [];
@@ -468,13 +479,13 @@
                 payload.push({ name, phone });
               }
               if (payload.length === 0) {
-                showBanner(contactsBanner, 'Nessun contatto con numero di telefono selezionato.', 'warn');
+                showBanner(contactsBanner, T.no_picked_phones, 'warn');
                 return;
               }
               await submitContacts(payload);
             } catch (err) {
               if (err && err.name === 'AbortError') return;
-              showBanner(contactsBanner, 'Selettore contatti non riuscito. Puoi aggiungere i contatti manualmente qui sotto.', 'err');
+              showBanner(contactsBanner, T.picker_error, 'err');
             }
           });
         } else {
@@ -491,24 +502,26 @@
           });
           if (!res.ok) {
             const text = await res.text();
-            showBanner(contactsBanner, text || 'Errore durante il salvataggio dei contatti.', 'err');
+            showBanner(contactsBanner, text || T.save_error, 'err');
             return false;
           }
           const result = await res.json();
           const parts = [];
-          if (result.added_count > 0) parts.push(`Aggiunti ${result.added_count} contatti.`);
-          if (result.skipped_duplicates > 0) parts.push(`Ignorati ${result.skipped_duplicates} duplicati.`);
+          if (result.added_count > 0) parts.push(fmt(T.added_count, { n: result.added_count }));
+          if (result.skipped_duplicates > 0) {
+            parts.push(fmt(T.skipped_duplicates, { n: result.skipped_duplicates }));
+          }
           if (Array.isArray(result.errors) && result.errors.length > 0) {
-            parts.push('Errori: ' + result.errors.join('; '));
+            parts.push(T.errors_prefix + result.errors.join('; '));
           }
           const kind = result.errors && result.errors.length > 0
             ? (result.added_count > 0 ? 'warn' : 'err')
             : (result.added_count > 0 ? 'ok' : 'warn');
-          showBanner(contactsBanner, parts.join(' ') || 'Nessuna modifica effettuata.', kind);
+          showBanner(contactsBanner, parts.join(' ') || T.no_changes, kind);
           await loadState();
           return result.added_count > 0;
         } catch {
-          showBanner(contactsBanner, 'Errore di rete durante il salvataggio dei contatti.', 'err');
+          showBanner(contactsBanner, T.network_save_error, 'err');
           return false;
         }
       }
@@ -517,23 +530,23 @@
         winnerVisible = false;
         winnerPanel.className = 'winner-panel';
         winnerPanel.textContent = '';
-        revealWinnerBtn.textContent = 'Mostra vincitore';
+        revealWinnerBtn.textContent = T.reveal_winner;
       }
 
       function ticketStatusBadge(contact) {
         const badge = document.createElement('span');
         if (!contact.ticket_id) {
           badge.className = 'badge badge-none';
-          badge.textContent = 'Nessun ticket';
+          badge.textContent = T.badge_none;
         } else if (contact.scraped_at !== null) {
           badge.className = 'badge badge-scraped';
-          badge.textContent = 'Grattato';
+          badge.textContent = T.badge_scraped;
         } else if (contact.sent_at !== null) {
           badge.className = 'badge badge-sent';
-          badge.textContent = 'Inviato';
+          badge.textContent = T.badge_sent;
         } else {
           badge.className = 'badge badge-ready';
-          badge.textContent = 'Pronto';
+          badge.textContent = T.badge_ready;
         }
         return badge;
       }
@@ -567,7 +580,7 @@
 
             if (contact.ticket_id) {
               const ticketUrl = `${origin}/ticket/${contact.ticket_id}`;
-              const message = `Ecco il tuo ticket! Gratta per scoprire se hai vinto: ${ticketUrl}`;
+              const message = fmt(T.wa_message, { url: ticketUrl });
               const waHref = `https://wa.me/${contact.phone}?text=${encodeURIComponent(message)}`;
 
               const sendLink = document.createElement('a');
@@ -575,7 +588,7 @@
               sendLink.href = waHref;
               sendLink.target = '_blank';
               sendLink.rel = 'noopener noreferrer';
-              sendLink.textContent = contact.sent_at !== null ? 'Reinvia' : 'Invia';
+              sendLink.textContent = contact.sent_at !== null ? T.resend : T.send;
               sendLink.addEventListener('click', () => {
                 fetch(`/api/tickets/${encodeURIComponent(contact.ticket_id)}/sent`, {
                   method: 'POST',
@@ -588,22 +601,22 @@
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn-danger';
-            delBtn.textContent = 'Elimina';
+            delBtn.textContent = T.delete;
             delBtn.addEventListener('click', async () => {
               const promptMsg = contact.ticket_id
-                ? `Eliminare ${contact.name}? Verrà rimosso anche il ticket assegnato.`
-                : `Eliminare ${contact.name}?`;
+                ? fmt(T.confirm_delete_with_ticket, { name: contact.name })
+                : fmt(T.confirm_delete, { name: contact.name });
               if (!window.confirm(promptMsg)) return;
               try {
                 const res = await fetch(`/api/contacts/${contact.id}`, { method: 'DELETE' });
                 if (!res.ok) {
-                  showBanner(contactsBanner, 'Errore durante l\'eliminazione del contatto.', 'err');
+                  showBanner(contactsBanner, T.delete_error, 'err');
                   return;
                 }
                 hideWinnerPanel();
                 await loadState();
               } catch {
-                showBanner(contactsBanner, 'Errore di rete durante l\'eliminazione del contatto.', 'err');
+                showBanner(contactsBanner, T.network_delete_error, 'err');
               }
             });
             actions.appendChild(delBtn);
@@ -618,11 +631,12 @@
         document.getElementById('stat-tickets').textContent = String(s.total_tickets);
         document.getElementById('stat-sent').textContent = String(s.sent_count);
         document.getElementById('stat-scraped').textContent = `${s.scraped_count} / ${s.total_tickets}`;
-        document.getElementById('stat-winner-scraped').textContent = s.winner_scraped ? 'Sì' : 'No';
+        document.getElementById('stat-winner-scraped').textContent = s.winner_scraped ? T.yes : T.no;
 
         generateBtn.disabled = s.total_contacts === 0;
-        generateBtn.textContent = s.total_tickets > 0 ? 'Rigenera Ticket' : 'Genera Ticket';
+        generateBtn.textContent = s.total_tickets > 0 ? T.regenerate : T.generate;
         revealWinnerBtn.style.display = s.total_tickets > 0 ? 'inline-flex' : 'none';
+        revealWinnerBtn.textContent = winnerVisible ? T.hide_winner : T.reveal_winner;
         if (s.total_tickets === 0) hideWinnerPanel();
       }
 
@@ -630,7 +644,7 @@
         try {
           const res = await fetch('/api/admin/state', { cache: 'no-store' });
           if (!res.ok) {
-            showBanner(ticketsBanner, 'Errore durante il caricamento dello stato dal server.', 'err');
+            showBanner(ticketsBanner, T.load_error, 'err');
             return;
           }
           const data = await res.json();
@@ -645,32 +659,29 @@
             : 'banner warn';
           render();
         } catch {
-          showBanner(ticketsBanner, 'Errore di rete durante il caricamento dello stato.', 'err');
+          showBanner(ticketsBanner, T.network_load_error, 'err');
         }
       }
 
       generateBtn.addEventListener('click', async () => {
         if (state.summary.total_contacts === 0) return;
         if (state.summary.total_tickets > 0) {
-          const ok = window.confirm(
-            'Esistono già dei ticket. Rigenerando verranno sostituiti tutti i ticket e i link già inviati non saranno più validi. Continuare?'
-          );
-          if (!ok) return;
+          if (!window.confirm(T.confirm_regenerate)) return;
         }
         generateBtn.disabled = true;
         try {
           const res = await fetch('/api/tickets/generate', { method: 'POST' });
           if (!res.ok) {
             const text = await res.text();
-            showBanner(ticketsBanner, text || 'Errore durante la generazione dei ticket.', 'err');
+            showBanner(ticketsBanner, text || T.generate_error, 'err');
             return;
           }
           const data = await res.json();
           hideWinnerPanel();
-          showBanner(ticketsBanner, `Generati ${data.generated_count} ticket (1 ticket vincente assegnato casualmente).`, 'ok');
+          showBanner(ticketsBanner, fmt(T.generated_ok, { n: data.generated_count }), 'ok');
           await loadState();
         } catch {
-          showBanner(ticketsBanner, 'Errore di rete durante la generazione dei ticket.', 'err');
+          showBanner(ticketsBanner, T.network_generate_error, 'err');
         } finally {
           generateBtn.disabled = state.summary.total_contacts === 0;
         }
@@ -684,25 +695,28 @@
         try {
           const res = await fetch('/api/admin/winner', { cache: 'no-store' });
           if (!res.ok) {
-            showBanner(ticketsBanner, 'Nessun ticket vincente trovato.', 'warn');
+            showBanner(ticketsBanner, T.no_winner_found, 'warn');
             return;
           }
           const w = await res.json();
           winnerPanel.textContent = '';
           const title = document.createElement('strong');
-          title.textContent = 'Titolare del ticket vincente: ';
+          title.textContent = T.winner_prefix;
           const detail = document.createElement('span');
-          const status = w.scraped_at !== null ? 'Grattato' : (w.sent_at !== null ? 'Inviato' : 'Non ancora inviato');
+          const status = w.scraped_at !== null
+            ? T.badge_scraped
+            : (w.sent_at !== null ? T.badge_sent : T.winner_not_sent);
           detail.textContent = `${w.name} (+${w.phone}) — ${status}`;
           winnerPanel.append(title, detail);
           winnerPanel.className = 'winner-panel show';
           winnerVisible = true;
-          revealWinnerBtn.textContent = 'Nascondi vincitore';
+          revealWinnerBtn.textContent = T.hide_winner;
         } catch {
-          showBanner(ticketsBanner, 'Errore di rete durante il caricamento del vincitore.', 'err');
+          showBanner(ticketsBanner, T.network_winner_error, 'err');
         }
       });
 
+      applyStaticText();
       initContactControls();
       loadState();
     })();

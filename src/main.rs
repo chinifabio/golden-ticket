@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod i18n;
 mod origin;
 mod phone;
 mod routes;

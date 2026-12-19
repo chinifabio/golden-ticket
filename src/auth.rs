@@ -5,6 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use crate::i18n;
 use crate::routes::AppState;
 
 const ADMIN_USERNAME: &str = "admin";
@@ -24,13 +25,14 @@ pub async fn require_admin_auth(
     if authorized {
         next.run(req).await
     } else {
+        let lang = i18n::resolve_lang(req.headers());
         (
             StatusCode::UNAUTHORIZED,
             [(
                 header::WWW_AUTHENTICATE,
                 HeaderValue::from_static(WWW_AUTHENTICATE_VALUE),
             )],
-            "Non autorizzato",
+            lang.unauthorized(),
         )
             .into_response()
     }
