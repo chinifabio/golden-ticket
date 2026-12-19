@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod origin;
 mod phone;
 mod routes;
 mod token;
@@ -39,6 +40,23 @@ async fn main() {
 
     let local_addr = listener.local_addr().expect("local_addr");
     println!("Ticket server listening on http://{local_addr}");
+    match &config.public_origin {
+        Some(origin) => {
+            let proto = origin::parse_origin(origin)
+                .map(|r| r.scheme)
+                .unwrap_or("http");
+            println!("Public origin: {origin} (protocol: {proto})");
+        }
+        None => println!("Public origin: derived dynamically from incoming request headers"),
+    }
+    println!(
+        "Trust proxy headers: {}",
+        if config.trust_proxy_headers {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    );
     println!("Admin UI: http://{local_addr}/admin (Basic Auth username: admin)");
 
     let app = routes::router(AppState { db, config });

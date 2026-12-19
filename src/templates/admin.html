@@ -285,6 +285,10 @@
       <p>Gestisci i contatti, genera i ticket (1 vincente) e invia i link via WhatsApp.</p>
     </header>
 
+    <div id="http-warning" class="banner warn" role="alert">
+      Attenzione: connessione HTTP non cifrata. Per la rubrica e la sicurezza delle credenziali, accedi tramite HTTPS.
+    </div>
+
     <section class="card" id="contacts-section">
       <h2>1. Contatti</h2>
       <div id="contacts-banner" class="banner" role="status"></div>
@@ -355,8 +359,12 @@
           winner_scraped: false,
         },
         public_origin: null,
+        protocol: 'http',
+        is_https: false,
       };
       let winnerVisible = false;
+
+      const httpWarning = document.getElementById('http-warning');
 
       const contactsBanner = document.getElementById('contacts-banner');
       const ticketsBanner = document.getElementById('tickets-banner');
@@ -629,6 +637,12 @@
           state.contacts = data.contacts;
           state.summary = data.summary;
           state.public_origin = data.public_origin;
+          state.protocol = data.protocol || 'http';
+          state.is_https = Boolean(data.is_https);
+          const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+          httpWarning.className = (!state.is_https && !isLocal)
+            ? 'banner warn show'
+            : 'banner warn';
           render();
         } catch {
           showBanner(ticketsBanner, 'Errore di rete durante il caricamento dello stato.', 'err');

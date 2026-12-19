@@ -1,3 +1,5 @@
+use crate::origin;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub admin_password: String,
@@ -5,6 +7,7 @@ pub struct Config {
     pub bind_addr: String,
     pub default_country_code: Option<String>,
     pub public_origin: Option<String>,
+    pub trust_proxy_headers: bool,
 }
 
 impl Config {
@@ -12,7 +15,9 @@ impl Config {
         let admin_password = std::env::var("ADMIN_PASSWORD")
             .ok()
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| "ADMIN_PASSWORD environment variable must be set and non-empty".to_string())?;
+            .ok_or_else(|| {
+                "ADMIN_PASSWORD environment variable must be set and non-empty".to_string()
+            })?;
 
         let database_path = std::env::var("DATABASE_PATH")
             .ok()
@@ -31,10 +36,28 @@ impl Config {
             .map(|s| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>())
             .filter(|s| !s.is_empty());
 
-        let public_origin = std::env::var("PUBLIC_ORIGIN")
+        let public_origin = match std::env::var("PUBLIC_ORIGIN") {
+            Ok(raw) => {
+                let trimmed = raw.trim().trim_end_matches('/');
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    let parsed = origin::parse_origin(trimmed)
+                        .map_err(|e| format!("invalid PUBLIC_ORIGIN '{raw}': {e}"))?;
+                    Some(parsed.as_origin())
+                }
+            }
+            Err(_) => None,
+        };
+
+        let trust_proxy_headers = std::env::var("TRUST_PROXY_HEADERS")
             .ok()
-            .map(|s| s.trim().trim_end_matches('/').to_string())
-            .filter(|s| !s.is_empty());
+            .is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes"
+                )
+            });
 
         Ok(Self {
             admin_password,
@@ -42,6 +65,7 @@ impl Config {
             bind_addr,
             default_country_code,
             public_origin,
+            trust_proxy_headers,
         })
     }
 }

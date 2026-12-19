@@ -1,7 +1,7 @@
 use axum::{
-    extract::{Path, State},
-    http::{header, HeaderValue, StatusCode},
-    middleware,
+    extract::{Path, Request, State},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{delete, get, post},
     Json, Router,
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth;
 use crate::config::Config;
 use crate::db::{ContactWithTicket, Db, DbError, TicketSummary};
+use crate::origin::{self, ResolvedOrigin};
 
 const ADMIN_HTML: &str = include_str!("templates/admin.html");
 const TICKET_HTML: &str = include_str!("templates/ticket.html");
@@ -46,6 +47,8 @@ struct AdminStateResponse {
     contacts: Vec<ContactWithTicket>,
     summary: TicketSummary,
     public_origin: Option<String>,
+    protocol: &'static str,
+    is_https: bool,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +77,11 @@ struct ScrapedResponse {
     scraped: bool,
 }
 
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+}
+
 pub fn router(state: AppState) -> Router {
     let admin_routes = Router::new()
         .route("/admin", get(admin_page))
@@ -85,14 +93,73 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/winner", get(get_winner))
         .layer(middleware::from_fn_with_state(
             state.clone(),
+            check_admin_origin,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
             auth::require_admin_auth,
         ));
 
     Router::new()
         .route("/", get(root_redirect))
+        .route("/health", get(health_check))
         .route("/ticket/{id}", get(get_ticket_page).post(scrape_ticket))
         .merge(admin_routes)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security_headers,
+        ))
         .with_state(state)
+}
+
+async fn security_headers(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let is_https = origin::resolve_public_origin(req.headers(), &state.config)
+        .is_some_and(|o| o.is_https());
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    if is_https {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=86400"),
+        );
+    }
+    resp
+}
+
+async fn check_admin_origin(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let is_safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if !is_safe {
+        if let Some(origin_hdr) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
+            if !origin::is_allowed_origin(origin_hdr, req.headers(), &state.config) {
+                return (StatusCode::FORBIDDEN, "Origine non consentita").into_response();
+            }
+        }
+    }
+    next.run(req).await
+}
+
+async fn health_check() -> Json<HealthResponse> {
+    Json(HealthResponse { status: "ok" })
 }
 
 fn no_store_html(status: StatusCode, body: String) -> Response {
@@ -125,12 +192,15 @@ async fn admin_page() -> Response {
     no_store_html(StatusCode::OK, ADMIN_HTML.to_string())
 }
 
-async fn get_admin_state(State(state): State<AppState>) -> Response {
+async fn get_admin_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let resolved = origin::resolve_public_origin(&headers, &state.config);
     match state.db.list_admin_state().await {
         Ok(admin_state) => Json(AdminStateResponse {
             contacts: admin_state.contacts,
             summary: admin_state.summary,
-            public_origin: state.config.public_origin.clone(),
+            public_origin: resolved.as_ref().map(ResolvedOrigin::as_origin),
+            protocol: resolved.as_ref().map(|r| r.scheme).unwrap_or("http"),
+            is_https: resolved.as_ref().is_some_and(ResolvedOrigin::is_https),
         })
         .into_response(),
         Err(err) => db_err_response(err),
@@ -250,14 +320,19 @@ mod tests {
     }
 
     async fn spawn_test_server() -> SocketAddr {
-        let db = Db::open(":memory:").await.expect("open in-memory db");
-        let config = Config {
+        spawn_test_server_with_config(Config {
             admin_password: "secret".to_string(),
             database_path: ":memory:".to_string(),
             bind_addr: "127.0.0.1:0".to_string(),
             default_country_code: Some("39".to_string()),
             public_origin: Some("https://tickets.example.test".to_string()),
-        };
+            trust_proxy_headers: false,
+        })
+        .await
+    }
+
+    async fn spawn_test_server_with_config(config: Config) -> SocketAddr {
+        let db = Db::open(":memory:").await.expect("open in-memory db");
         let app = router(AppState { db, config });
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("local_addr");
@@ -274,9 +349,24 @@ mod tests {
         auth: Option<&str>,
         json_body: Option<&str>,
     ) -> HttpResp {
+        send_request_with_headers(addr, method, path, auth, &[], json_body).await
+    }
+
+    async fn send_request_with_headers(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        auth: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        json_body: Option<&str>,
+    ) -> HttpResp {
         let path = path.to_string();
         let method = method.to_string();
         let auth = auth.map(str::to_string);
+        let extra: Vec<(String, String)> = extra_headers
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
         let body = json_body.map(str::to_string);
 
         tokio::task::spawn_blocking(move || {
@@ -287,6 +377,9 @@ mod tests {
             );
             if let Some(a) = auth {
                 req.push_str(&format!("Authorization: {a}\r\n"));
+            }
+            for (k, v) in extra {
+                req.push_str(&format!("{k}: {v}\r\n"));
             }
             if body.is_some() {
                 req.push_str("Content-Type: application/json\r\n");
@@ -487,5 +580,74 @@ mod tests {
         let victim_ticket =
             send_request(addr, "GET", &format!("/ticket/{victim_tid}"), None, None).await;
         assert_eq!(victim_ticket.status, 404);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn health_proxy_origin_and_csrf_checks() {
+        let addr = spawn_test_server_with_config(Config {
+            admin_password: "secret".to_string(),
+            database_path: ":memory:".to_string(),
+            bind_addr: "127.0.0.1:0".to_string(),
+            default_country_code: Some("39".to_string()),
+            public_origin: None,
+            trust_proxy_headers: true,
+        })
+        .await;
+
+        // Public health check
+        let health = send_request(addr, "GET", "/health", None, None).await;
+        assert_eq!(health.status, 200);
+        assert!(health.body.contains("\"ok\""));
+        assert!(health.headers.contains("x-content-type-options: nosniff"));
+        assert!(health.headers.contains("referrer-policy: no-referrer"));
+        assert!(!health.headers.contains("strict-transport-security"));
+
+        // Proxy headers resolve HTTPS origin + HSTS
+        let state_https = send_request_with_headers(
+            addr,
+            "GET",
+            "/api/admin/state",
+            Some(AUTH_HEADER),
+            &[
+                ("X-Forwarded-Proto", "https"),
+                ("X-Forwarded-Host", "ticket.tail.ts.net"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(state_https.status, 200);
+        assert!(state_https.headers.contains("strict-transport-security: max-age=86400"));
+        let state_json: serde_json::Value = serde_json::from_str(&state_https.body).unwrap();
+        assert_eq!(state_json["public_origin"], "https://ticket.tail.ts.net");
+        assert_eq!(state_json["protocol"], "https");
+        assert_eq!(state_json["is_https"], true);
+
+        // Cross-origin state-changing admin request rejected
+        let evil = send_request_with_headers(
+            addr,
+            "POST",
+            "/api/contacts",
+            Some(AUTH_HEADER),
+            &[("Origin", "https://evil.example")],
+            Some(r#"{"contacts":[{"name":"Mallory","phone":"+393331112222"}]}"#),
+        )
+        .await;
+        assert_eq!(evil.status, 403);
+
+        // Matching forwarded origin accepted
+        let good = send_request_with_headers(
+            addr,
+            "POST",
+            "/api/contacts",
+            Some(AUTH_HEADER),
+            &[
+                ("X-Forwarded-Proto", "https"),
+                ("X-Forwarded-Host", "ticket.tail.ts.net"),
+                ("Origin", "https://ticket.tail.ts.net"),
+            ],
+            Some(r#"{"contacts":[{"name":"Alice","phone":"+393331112222"}]}"#),
+        )
+        .await;
+        assert_eq!(good.status, 200);
     }
 }
