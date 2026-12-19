@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ticket — Admin</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #d97706;
+      --accent-hover: #b45309;
+      --wa: #16a34a;
+      --wa-hover: #15803d;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --ok-bg: #f0fdf4;
+      --ok-text: #166534;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+      --info-bg: #eff6ff;
+      --info-text: #1e40af;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 1.25rem 1rem 3rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    header p {
+      margin: 0.25rem 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    section.card h2 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+
+    .banner {
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #bbf7d0; }
+    .banner.err { background: var(--danger-bg); color: var(--danger); border: 1px solid #fecaca; }
+    .banner.warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fde68a; }
+
+    button, .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 0.6rem 1rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      text-decoration: none;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-wa { background: var(--wa); color: #fff; padding: 0.45rem 0.8rem; font-size: 0.85rem; }
+    .btn-wa:hover:not(:disabled) { background: var(--wa-hover); }
+
+    .btn-secondary { background: #f1f5f9; color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border-color: #fecaca;
+      padding: 0.45rem 0.7rem;
+      font-size: 0.85rem;
+    }
+    .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
+
+    .manual-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 0.6rem;
+      align-items: end;
+    }
+
+    @media (max-width: 560px) {
+      .manual-form {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .field label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .field input {
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+    }
+    .field input:focus {
+      outline: 2px solid #f59e0b55;
+      border-color: var(--accent);
+    }
+
+    details summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 0.25rem 0;
+    }
+    details[open] summary { margin-bottom: 0.6rem; }
+
+    .contacts-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .contact-row {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .contact-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 160px;
+      flex: 1 1 auto;
+    }
+
+    .contact-name {
+      font-weight: 600;
+      font-size: 0.98rem;
+      word-break: break-word;
+    }
+
+    .contact-phone {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .contact-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .badge-none { background: #f1f5f9; color: var(--muted); }
+    .badge-ready { background: var(--info-bg); color: var(--info-text); }
+    .badge-sent { background: var(--warn-bg); color: var(--warn-text); }
+    .badge-scraped { background: var(--ok-bg); color: var(--ok-text); }
+
+    .empty-state {
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+      padding: 1.25rem 0.5rem;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 0.65rem;
+    }
+
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+    }
+    .stat-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 0.15rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gen-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      align-items: center;
+    }
+
+    .winner-panel {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      display: none;
+    }
+    .winner-panel.show { display: block; }
+    .winner-panel strong { color: #92400e; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Ticket — Admin</h1>
+      <p>Gestisci i contatti, genera i ticket (1 vincente) e invia i link via WhatsApp.</p>
+    </header>
+
+    <section class="card" id="contacts-section">
+      <h2>1. Contatti</h2>
+      <div id="contacts-banner" class="banner" role="status"></div>
+
+      <div id="picker-container" style="display:none;">
+        <button type="button" id="pick-contacts-btn" class="btn-primary" style="width:100%;">
+          Seleziona dalla rubrica
+        </button>
+      </div>
+
+      <div id="manual-container"></div>
+
+      <ul id="contacts-list" class="contacts-list"></ul>
+      <div id="contacts-empty" class="empty-state" style="display:none;">
+        Nessun contatto presente. Aggiungi i contatti sopra per iniziare.
+      </div>
+    </section>
+
+    <section class="card" id="tickets-section">
+      <h2>2. Generazione Ticket</h2>
+      <div id="tickets-banner" class="banner" role="status"></div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Contatti</div>
+          <div class="stat-value" id="stat-contacts">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Ticket</div>
+          <div class="stat-value" id="stat-tickets">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Inviati</div>
+          <div class="stat-value" id="stat-sent">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Grattati</div>
+          <div class="stat-value" id="stat-scraped">0 / 0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Vincente grattato</div>
+          <div class="stat-value" id="stat-winner-scraped">No</div>
+        </div>
+      </div>
+
+      <div class="gen-actions">
+        <button type="button" id="generate-btn" class="btn-primary" disabled>
+          Genera Ticket
+        </button>
+        <button type="button" id="reveal-winner-btn" class="btn-secondary" style="display:none;">
+          Mostra vincitore
+        </button>
+      </div>
+
+      <div id="winner-panel" class="winner-panel"></div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const state = {
+        contacts: [],
+        summary: {
+          total_contacts: 0,
+          total_tickets: 0,
+          sent_count: 0,
+          scraped_count: 0,
+          winner_scraped: false,
+        },
+        public_origin: null,
+      };
+      let winnerVisible = false;
+
+      const contactsBanner = document.getElementById('contacts-banner');
+      const ticketsBanner = document.getElementById('tickets-banner');
+      const contactsList = document.getElementById('contacts-list');
+      const contactsEmpty = document.getElementById('contacts-empty');
+      const pickerContainer = document.getElementById('picker-container');
+      const pickBtn = document.getElementById('pick-contacts-btn');
+      const manualContainer = document.getElementById('manual-container');
+      const generateBtn = document.getElementById('generate-btn');
+      const revealWinnerBtn = document.getElementById('reveal-winner-btn');
+      const winnerPanel = document.getElementById('winner-panel');
+
+      function showBanner(el, message, kind) {
+        if (!message) {
+          el.className = 'banner';
+          el.textContent = '';
+          return;
+        }
+        el.className = 'banner show ' + kind;
+        el.textContent = message;
+      }
+
+      function buildManualForm() {
+        const form = document.createElement('form');
+        form.className = 'manual-form';
+
+        const nameField = document.createElement('div');
+        nameField.className = 'field';
+        const nameLabel = document.createElement('label');
+        nameLabel.htmlFor = 'manual-name';
+        nameLabel.textContent = 'Nome';
+        const nameInput = document.createElement('input');
+        nameInput.id = 'manual-name';
+        nameInput.type = 'text';
+        nameInput.placeholder = 'Mario Rossi';
+        nameInput.required = true;
+        nameField.append(nameLabel, nameInput);
+
+        const phoneField = document.createElement('div');
+        phoneField.className = 'field';
+        const phoneLabel = document.createElement('label');
+        phoneLabel.htmlFor = 'manual-phone';
+        phoneLabel.textContent = 'Numero di telefono';
+        const phoneInput = document.createElement('input');
+        phoneInput.id = 'manual-phone';
+        phoneInput.type = 'tel';
+        phoneInput.placeholder = '+39 333 123 4567';
+        phoneInput.required = true;
+        phoneField.append(phoneLabel, phoneInput);
+
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'submit';
+        submitBtn.className = 'btn-secondary';
+        submitBtn.textContent = 'Aggiungi contatto';
+
+        form.append(nameField, phoneField, submitBtn);
+
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const name = nameInput.value.trim();
+          const phone = phoneInput.value.trim();
+          if (!name || !phone) return;
+          submitBtn.disabled = true;
+          try {
+            const ok = await submitContacts([{ name, phone }]);
+            if (ok) {
+              nameInput.value = '';
+              phoneInput.value = '';
+              nameInput.focus();
+            }
+          } finally {
+            submitBtn.disabled = false;
+          }
+        });
+
+        return form;
+      }
+
+      function initContactControls() {
+        const hasPicker = 'contacts' in navigator && 'ContactsManager' in window;
+        const form = buildManualForm();
+
+        if (hasPicker) {
+          pickerContainer.style.display = 'block';
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = 'Aggiungi manualmente';
+          details.append(summary, form);
+          manualContainer.appendChild(details);
+
+          pickBtn.addEventListener('click', async () => {
+            try {
+              const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+              const payload = [];
+              for (const entry of picked) {
+                const tels = Array.isArray(entry.tel) ? entry.tel.filter(t => t && t.trim()) : [];
+                if (tels.length === 0) continue;
+                const phone = tels[0].trim();
+                const names = Array.isArray(entry.name) ? entry.name.filter(n => n && n.trim()) : [];
+                const name = names.length > 0 ? names[0].trim() : phone;
+                payload.push({ name, phone });
+              }
+              if (payload.length === 0) {
+                showBanner(contactsBanner, 'Nessun contatto con numero di telefono selezionato.', 'warn');
+                return;
+              }
+              await submitContacts(payload);
+            } catch (err) {
+              if (err && err.name === 'AbortError') return;
+              showBanner(contactsBanner, 'Selettore contatti non riuscito. Puoi aggiungere i contatti manualmente qui sotto.', 'err');
+            }
+          });
+        } else {
+          manualContainer.appendChild(form);
+        }
+      }
+
+      async function submitContacts(contacts) {
+        try {
+          const res = await fetch('/api/contacts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contacts }),
+          });
+          if (!res.ok) {
+            const text = await res.text();
+            showBanner(contactsBanner, text || 'Errore durante il salvataggio dei contatti.', 'err');
+            return false;
+          }
+          const result = await res.json();
+          const parts = [];
+          if (result.added_count > 0) parts.push(`Aggiunti ${result.added_count} contatti.`);
+          if (result.skipped_duplicates > 0) parts.push(`Ignorati ${result.skipped_duplicates} duplicati.`);
+          if (Array.isArray(result.errors) && result.errors.length > 0) {
+            parts.push('Errori: ' + result.errors.join('; '));
+          }
+          const kind = result.errors && result.errors.length > 0
+            ? (result.added_count > 0 ? 'warn' : 'err')
+            : (result.added_count > 0 ? 'ok' : 'warn');
+          showBanner(contactsBanner, parts.join(' ') || 'Nessuna modifica effettuata.', kind);
+          await loadState();
+          return result.added_count > 0;
+        } catch {
+          showBanner(contactsBanner, 'Errore di rete durante il salvataggio dei contatti.', 'err');
+          return false;
+        }
+      }
+
+      function hideWinnerPanel() {
+        winnerVisible = false;
+        winnerPanel.className = 'winner-panel';
+        winnerPanel.textContent = '';
+        revealWinnerBtn.textContent = 'Mostra vincitore';
+      }
+
+      function ticketStatusBadge(contact) {
+        const badge = document.createElement('span');
+        if (!contact.ticket_id) {
+          badge.className = 'badge badge-none';
+          badge.textContent = 'Nessun ticket';
+        } else if (contact.scraped_at !== null) {
+          badge.className = 'badge badge-scraped';
+          badge.textContent = 'Grattato';
+        } else if (contact.sent_at !== null) {
+          badge.className = 'badge badge-sent';
+          badge.textContent = 'Inviato';
+        } else {
+          badge.className = 'badge badge-ready';
+          badge.textContent = 'Pronto';
+        }
+        return badge;
+      }
+
+      function render() {
+        contactsList.textContent = '';
+
+        if (state.contacts.length === 0) {
+          contactsEmpty.style.display = 'block';
+        } else {
+          contactsEmpty.style.display = 'none';
+          const origin = state.public_origin || window.location.origin;
+
+          for (const contact of state.contacts) {
+            const li = document.createElement('li');
+            li.className = 'contact-row';
+
+            const info = document.createElement('div');
+            info.className = 'contact-info';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'contact-name';
+            nameEl.textContent = contact.name;
+            const phoneEl = document.createElement('span');
+            phoneEl.className = 'contact-phone';
+            phoneEl.textContent = '+' + contact.phone;
+            info.append(nameEl, phoneEl);
+
+            const actions = document.createElement('div');
+            actions.className = 'contact-actions';
+            actions.appendChild(ticketStatusBadge(contact));
+
+            if (contact.ticket_id) {
+              const ticketUrl = `${origin}/ticket/${contact.ticket_id}`;
+              const message = `Ecco il tuo ticket! Gratta per scoprire se hai vinto: ${ticketUrl}`;
+              const waHref = `https://wa.me/${contact.phone}?text=${encodeURIComponent(message)}`;
+
+              const sendLink = document.createElement('a');
+              sendLink.className = 'btn btn-wa';
+              sendLink.href = waHref;
+              sendLink.target = '_blank';
+              sendLink.rel = 'noopener noreferrer';
+              sendLink.textContent = contact.sent_at !== null ? 'Reinvia' : 'Invia';
+              sendLink.addEventListener('click', () => {
+                fetch(`/api/tickets/${encodeURIComponent(contact.ticket_id)}/sent`, {
+                  method: 'POST',
+                  keepalive: true,
+                }).then(() => loadState()).catch(() => {});
+              });
+              actions.appendChild(sendLink);
+            }
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-danger';
+            delBtn.textContent = 'Elimina';
+            delBtn.addEventListener('click', async () => {
+              const promptMsg = contact.ticket_id
+                ? `Eliminare ${contact.name}? Verrà rimosso anche il ticket assegnato.`
+                : `Eliminare ${contact.name}?`;
+              if (!window.confirm(promptMsg)) return;
+              try {
+                const res = await fetch(`/api/contacts/${contact.id}`, { method: 'DELETE' });
+                if (!res.ok) {
+                  showBanner(contactsBanner, 'Errore durante l\'eliminazione del contatto.', 'err');
+                  return;
+                }
+                hideWinnerPanel();
+                await loadState();
+              } catch {
+                showBanner(contactsBanner, 'Errore di rete durante l\'eliminazione del contatto.', 'err');
+              }
+            });
+            actions.appendChild(delBtn);
+
+            li.append(info, actions);
+            contactsList.appendChild(li);
+          }
+        }
+
+        const s = state.summary;
+        document.getElementById('stat-contacts').textContent = String(s.total_contacts);
+        document.getElementById('stat-tickets').textContent = String(s.total_tickets);
+        document.getElementById('stat-sent').textContent = String(s.sent_count);
+        document.getElementById('stat-scraped').textContent = `${s.scraped_count} / ${s.total_tickets}`;
+        document.getElementById('stat-winner-scraped').textContent = s.winner_scraped ? 'Sì' : 'No';
+
+        generateBtn.disabled = s.total_contacts === 0;
+        generateBtn.textContent = s.total_tickets > 0 ? 'Rigenera Ticket' : 'Genera Ticket';
+        revealWinnerBtn.style.display = s.total_tickets > 0 ? 'inline-flex' : 'none';
+        if (s.total_tickets === 0) hideWinnerPanel();
+      }
+
+      async function loadState() {
+        try {
+          const res = await fetch('/api/admin/state', { cache: 'no-store' });
+          if (!res.ok) {
+            showBanner(ticketsBanner, 'Errore durante il caricamento dello stato dal server.', 'err');
+            return;
+          }
+          const data = await res.json();
+          state.contacts = data.contacts;
+          state.summary = data.summary;
+          state.public_origin = data.public_origin;
+          render();
+        } catch {
+          showBanner(ticketsBanner, 'Errore di rete durante il caricamento dello stato.', 'err');
+        }
+      }
+
+      generateBtn.addEventListener('click', async () => {
+        if (state.summary.total_contacts === 0) return;
+        if (state.summary.total_tickets > 0) {
+          const ok = window.confirm(
+            'Esistono già dei ticket. Rigenerando verranno sostituiti tutti i ticket e i link già inviati non saranno più validi. Continuare?'
+          );
+          if (!ok) return;
+        }
+        generateBtn.disabled = true;
+        try {
+          const res = await fetch('/api/tickets/generate', { method: 'POST' });
+          if (!res.ok) {
+            const text = await res.text();
+            showBanner(ticketsBanner, text || 'Errore durante la generazione dei ticket.', 'err');
+            return;
+          }
+          const data = await res.json();
+          hideWinnerPanel();
+          showBanner(ticketsBanner, `Generati ${data.generated_count} ticket (1 ticket vincente assegnato casualmente).`, 'ok');
+          await loadState();
+        } catch {
+          showBanner(ticketsBanner, 'Errore di rete durante la generazione dei ticket.', 'err');
+        } finally {
+          generateBtn.disabled = state.summary.total_contacts === 0;
+        }
+      });
+
+      revealWinnerBtn.addEventListener('click', async () => {
+        if (winnerVisible) {
+          hideWinnerPanel();
+          return;
+        }
+        try {
+          const res = await fetch('/api/admin/winner', { cache: 'no-store' });
+          if (!res.ok) {
+            showBanner(ticketsBanner, 'Nessun ticket vincente trovato.', 'warn');
+            return;
+          }
+          const w = await res.json();
+          winnerPanel.textContent = '';
+          const title = document.createElement('strong');
+          title.textContent = 'Titolare del ticket vincente: ';
+          const detail = document.createElement('span');
+          const status = w.scraped_at !== null ? 'Grattato' : (w.sent_at !== null ? 'Inviato' : 'Non ancora inviato');
+          detail.textContent = `${w.name} (+${w.phone}) — ${status}`;
+          winnerPanel.append(title, detail);
+          winnerPanel.className = 'winner-panel show';
+          winnerVisible = true;
+          revealWinnerBtn.textContent = 'Nascondi vincitore';
+        } catch {
+          showBanner(ticketsBanner, 'Errore di rete durante il caricamento del vincitore.', 'err');
+        }
+      });
+
+      initContactControls();
+      loadState();
+    })();
+  </script>
+</body>
+</html>

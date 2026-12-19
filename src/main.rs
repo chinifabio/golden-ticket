@@ -1,0 +1,49 @@
+mod auth;
+mod config;
+mod db;
+mod phone;
+mod routes;
+mod token;
+
+use tokio::net::TcpListener;
+
+use crate::config::Config;
+use crate::db::Db;
+use crate::routes::AppState;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let config = match Config::from_env() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            eprintln!("configuration error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let db = match Db::open(&config.database_path).await {
+        Ok(db) => db,
+        Err(err) => {
+            eprintln!("failed to open database '{}': {err}", config.database_path);
+            std::process::exit(1);
+        }
+    };
+
+    let listener = match TcpListener::bind(&config.bind_addr).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("failed to bind '{}': {err}", config.bind_addr);
+            std::process::exit(1);
+        }
+    };
+
+    let local_addr = listener.local_addr().expect("local_addr");
+    println!("Ticket server listening on http://{local_addr}");
+    println!("Admin UI: http://{local_addr}/admin (Basic Auth username: admin)");
+
+    let app = routes::router(AppState { db, config });
+    if let Err(err) = axum::serve(listener, app).await {
+        eprintln!("server error: {err}");
+        std::process::exit(1);
+    }
+}

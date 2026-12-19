@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Ticket</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+
+    main {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      gap: 1.25rem;
+    }
+
+    .ticket-frame {
+      position: relative;
+      width: min(82vw, 340px);
+      aspect-ratio: 1 / 1;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .ticket-result {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 1.5rem;
+    }
+
+    .ticket-result.win {
+      background: linear-gradient(135deg, #fef08a 0%, #facc15 40%, #d97706 100%);
+      color: #451a03;
+    }
+
+    .ticket-result.lose {
+      background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+      color: #cbd5e1;
+    }
+
+    .ticket-result .headline {
+      font-size: clamp(2.1rem, 9vw, 2.85rem);
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      line-height: 1.05;
+      margin: 0;
+    }
+
+    .ticket-result .subtitle {
+      margin: 0.65rem 0 0;
+      font-size: 1rem;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+
+    #scratch-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+      transition: opacity 0.4s ease;
+    }
+
+    #scratch-canvas:active {
+      cursor: grabbing;
+    }
+
+    #scratch-canvas.fading {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hint {
+      font-size: 0.9rem;
+      color: #94a3b8;
+      margin: 0;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="ticket-frame" id="ticket-frame">
+      <div class="ticket-result __OUTCOME_CLASS__">
+        <p class="headline">__OUTCOME_TITLE__</p>
+        <p class="subtitle">__OUTCOME_SUBTITLE__</p>
+      </div>
+      __SCRATCH_CANVAS__
+    </div>
+    <p class="hint" id="hint">__HINT_TEXT__</p>
+  </main>
+
+  <script>
+    (() => {
+      const TICKET_ID = "__TICKET_ID__";
+      const isScraped = __IS_SCRAPED__;
+      const canvas = document.getElementById('scratch-canvas');
+      const hint = document.getElementById('hint');
+
+      if (isScraped || !canvas) {
+        return;
+      }
+
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
+
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.scale(dpr, dpr);
+
+      // Draw gray scratchable foil layer
+      ctx.fillStyle = '#9ca3af';
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle diagonal texture lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 6;
+      for (let x = -height; x < width + height; x += 26) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + height, height);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#374151';
+      ctx.font = '800 20px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GRATTA QUI', width / 2, height / 2);
+
+      let drawing = false;
+      let revealed = false;
+      let scrapePosted = false;
+      let lastPoint = null;
+      let lastCheckTime = 0;
+
+      function notifyScraped() {
+        if (scrapePosted) return;
+        scrapePosted = true;
+        fetch('/ticket/' + encodeURIComponent(TICKET_ID), {
+          method: 'POST',
+          keepalive: true,
+        }).catch(() => {});
+      }
+
+      function getPoint(ev) {
+        const bounds = canvas.getBoundingClientRect();
+        return {
+          x: ev.clientX - bounds.left,
+          y: ev.clientY - bounds.top,
+        };
+      }
+
+      function scratchTo(point) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 44;
+
+        ctx.beginPath();
+        if (lastPoint) {
+          ctx.moveTo(lastPoint.x, lastPoint.y);
+          ctx.lineTo(point.x, point.y);
+        } else {
+          ctx.moveTo(point.x, point.y);
+          ctx.lineTo(point.x + 0.1, point.y + 0.1);
+        }
+        ctx.stroke();
+        lastPoint = point;
+      }
+
+      function checkRevealProgress(force) {
+        if (revealed) return;
+        const now = performance.now();
+        if (!force && now - lastCheckTime < 120) return;
+        lastCheckTime = now;
+
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let transparent = 0;
+        let total = 0;
+        // Sample every 8th pixel for fast performance on HiDPI mobile screens
+        const step = 4 * 8;
+        for (let i = 3; i < img.length; i += step) {
+          total += 1;
+          if (img[i] < 128) {
+            transparent += 1;
+          }
+        }
+
+        if (total > 0 && transparent / total >= 0.5) {
+          revealed = true;
+          canvas.classList.add('fading');
+          hint.textContent = 'Ticket svelato!';
+          canvas.addEventListener('transitionend', () => canvas.remove(), { once: true });
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (ev) => {
+        if (revealed) return;
+        ev.preventDefault();
+        drawing = true;
+        lastPoint = null;
+        canvas.setPointerCapture(ev.pointerId);
+        notifyScraped();
+        scratchTo(getPoint(ev));
+        checkRevealProgress(false);
+      });
+
+      canvas.addEventListener('pointermove', (ev) => {
+        if (!drawing || revealed) return;
+        ev.preventDefault();
+        scratchTo(getPoint(ev));
+        checkRevealProgress(false);
+      });
+
+      function endStroke(ev) {
+        if (!drawing) return;
+        drawing = false;
+        lastPoint = null;
+        if (ev && canvas.hasPointerCapture && canvas.hasPointerCapture(ev.pointerId)) {
+          canvas.releasePointerCapture(ev.pointerId);
+        }
+        checkRevealProgress(true);
+      }
+
+      canvas.addEventListener('pointerup', endStroke);
+      canvas.addEventListener('pointercancel', endStroke);
+    })();
+  </script>
+</body>
+</html>
