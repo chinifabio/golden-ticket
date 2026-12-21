@@ -129,6 +129,30 @@
     }
     .btn-toggle-off:hover:not(:disabled) { background: #e2e8f0; }
 
+    .send-next-bar {
+      position: sticky;
+      top: 0.5rem;
+      z-index: 20;
+      display: none;
+    }
+    .send-next-bar.show { display: block; }
+    .send-next-bar .btn-wa {
+      width: 100%;
+      padding: 0.72rem 1rem;
+      font-size: 0.96rem;
+      box-shadow: 0 4px 14px rgba(22, 163, 74, 0.28);
+    }
+    .all-sent-notice {
+      padding: 0.55rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border: 1px solid #bbf7d0;
+      text-align: center;
+    }
+
     .bulk-controls {
       display: flex;
       gap: 0.5rem;
@@ -137,6 +161,11 @@
     .bulk-controls button {
       padding: 0.42rem 0.8rem;
       font-size: 0.84rem;
+    }
+    .bulk-controls button.active {
+      background: var(--text);
+      color: #fff;
+      border-color: var(--text);
     }
 
     .list-hint {
@@ -362,9 +391,15 @@
 
       <div id="manual-container"></div>
 
+      <div id="send-next-bar" class="send-next-bar">
+        <a id="send-next-link" class="btn btn-wa" style="display:none;"></a>
+        <div id="all-sent-notice" class="all-sent-notice" style="display:none;"></div>
+      </div>
+
       <div id="bulk-controls" class="bulk-controls" style="display:none;">
         <button type="button" id="enable-all-btn" class="btn-secondary"></button>
         <button type="button" id="disable-all-btn" class="btn-secondary"></button>
+        <button type="button" id="filter-unsent-btn" class="btn-secondary" style="display:none;"></button>
       </div>
 
       <ul id="contacts-list" class="contacts-list"></ul>
@@ -431,16 +466,23 @@
         protocol: 'http',
         is_https: false,
       };
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
       let winnerVisible = false;
+      let filterUnsentOnly = false;
+      let nextUnsentContact = null;
 
       const httpWarning = document.getElementById('http-warning');
       const contactsBanner = document.getElementById('contacts-banner');
       const ticketsBanner = document.getElementById('tickets-banner');
       const contactsList = document.getElementById('contacts-list');
       const contactsEmpty = document.getElementById('contacts-empty');
+      const sendNextBar = document.getElementById('send-next-bar');
+      const sendNextLink = document.getElementById('send-next-link');
+      const allSentNotice = document.getElementById('all-sent-notice');
       const bulkControls = document.getElementById('bulk-controls');
       const enableAllBtn = document.getElementById('enable-all-btn');
       const disableAllBtn = document.getElementById('disable-all-btn');
+      const filterUnsentBtn = document.getElementById('filter-unsent-btn');
       const longPressHint = document.getElementById('long-press-hint');
       const pickerContainer = document.getElementById('picker-container');
       const pickBtn = document.getElementById('pick-contacts-btn');
@@ -458,6 +500,8 @@
         pickBtn.textContent = T.pick_contacts;
         enableAllBtn.textContent = T.enable_all;
         disableAllBtn.textContent = T.disable_all;
+        filterUnsentBtn.textContent = T.filter_unsent;
+        allSentNotice.textContent = T.all_sent;
         longPressHint.textContent = T.long_press_hint;
         contactsEmpty.textContent = T.empty_contacts;
         document.getElementById('tickets-heading').textContent = T.tickets_heading;
@@ -659,6 +703,68 @@
 
       enableAllBtn.addEventListener('click', () => setAllContactsEnabled(true));
       disableAllBtn.addEventListener('click', () => setAllContactsEnabled(false));
+      filterUnsentBtn.addEventListener('click', () => {
+        filterUnsentOnly = !filterUnsentOnly;
+        render();
+      });
+
+      function buildWhatsAppHref(contact, origin) {
+        const ticketUrl = `${origin}/ticket/${contact.ticket_id}`;
+        const message = fmt(T.wa_message, { url: ticketUrl });
+        if (isMobile) {
+          return `whatsapp://send?phone=${contact.phone}&text=${encodeURIComponent(message)}`;
+        }
+        return `https://wa.me/${contact.phone}?text=${encodeURIComponent(message)}`;
+      }
+
+      function applyWhatsAppTarget(anchor) {
+        if (isMobile) {
+          anchor.removeAttribute('target');
+          anchor.removeAttribute('rel');
+        } else {
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+        }
+      }
+
+      function markContactSentOptimistic(contact) {
+        if (!contact || !contact.ticket_id) return;
+        fetch(`/api/tickets/${encodeURIComponent(contact.ticket_id)}/sent`, {
+          method: 'POST',
+          keepalive: true,
+        }).catch(() => {});
+
+        // Defer DOM mutation so the browser navigates using the clicked anchor's original href first.
+        setTimeout(() => {
+          if (contact.sent_at === null) {
+            contact.sent_at = Math.floor(Date.now() / 1000);
+            state.summary.sent_count += 1;
+            render();
+          }
+        }, 0);
+      }
+
+      function configureWhatsAppLink(anchor, contact, origin) {
+        anchor.href = buildWhatsAppHref(contact, origin);
+        applyWhatsAppTarget(anchor);
+      }
+
+      sendNextLink.addEventListener('click', () => {
+        markContactSentOptimistic(nextUnsentContact);
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          loadState();
+        }
+      });
+
+      function contactSortPriority(contact) {
+        if (!contact.ticket_id) return 3;
+        if (contact.scraped_at !== null) return 2;
+        if (contact.sent_at !== null) return 1;
+        return 0;
+      }
 
       const LONG_PRESS_MS = 650;
       const LONG_PRESS_MOVE_PX = 10;
@@ -731,17 +837,60 @@
       function render() {
         contactsList.textContent = '';
 
+        const s = state.summary;
+        const origin = state.public_origin || window.location.origin;
+        const unsentQueue = state.contacts.filter(
+          (c) => c.ticket_id && c.sent_at === null && c.scraped_at === null
+        );
+        nextUnsentContact = unsentQueue.length > 0 ? unsentQueue[0] : null;
+
+        if (s.total_tickets > 0) {
+          sendNextBar.className = 'send-next-bar show';
+          if (nextUnsentContact) {
+            configureWhatsAppLink(sendNextLink, nextUnsentContact, origin);
+            sendNextLink.textContent = fmt(T.send_next, {
+              name: nextUnsentContact.name,
+              remaining: unsentQueue.length,
+            });
+            sendNextLink.style.display = 'inline-flex';
+            allSentNotice.style.display = 'none';
+          } else {
+            sendNextLink.style.display = 'none';
+            allSentNotice.style.display = 'block';
+            filterUnsentOnly = false;
+          }
+        } else {
+          sendNextBar.className = 'send-next-bar';
+          sendNextLink.style.display = 'none';
+          allSentNotice.style.display = 'none';
+          filterUnsentOnly = false;
+        }
+
         if (state.contacts.length === 0) {
           contactsEmpty.style.display = 'block';
           bulkControls.style.display = 'none';
+          filterUnsentBtn.style.display = 'none';
           longPressHint.style.display = 'none';
         } else {
           contactsEmpty.style.display = 'none';
           bulkControls.style.display = 'flex';
+          filterUnsentBtn.style.display = s.total_tickets > 0 && unsentQueue.length > 0
+            ? 'inline-flex'
+            : 'none';
+          filterUnsentBtn.classList.toggle('active', filterUnsentOnly);
           longPressHint.style.display = 'block';
-          const origin = state.public_origin || window.location.origin;
 
-          for (const contact of state.contacts) {
+          let visibleContacts = state.contacts.slice();
+          if (s.total_tickets > 0) {
+            visibleContacts.sort((a, b) => contactSortPriority(a) - contactSortPriority(b) || a.id - b.id);
+          }
+          if (filterUnsentOnly) {
+            visibleContacts = visibleContacts.filter(
+              (c) => c.ticket_id && c.sent_at === null && c.scraped_at === null
+            );
+          }
+
+          for (const contact of visibleContacts) {
             const li = document.createElement('li');
             li.className = contact.enabled ? 'contact-row' : 'contact-row disabled';
 
@@ -760,21 +909,12 @@
             actions.appendChild(ticketStatusBadge(contact));
 
             if (contact.ticket_id) {
-              const ticketUrl = `${origin}/ticket/${contact.ticket_id}`;
-              const message = fmt(T.wa_message, { url: ticketUrl });
-              const waHref = `https://wa.me/${contact.phone}?text=${encodeURIComponent(message)}`;
-
               const sendLink = document.createElement('a');
               sendLink.className = 'btn btn-wa';
-              sendLink.href = waHref;
-              sendLink.target = '_blank';
-              sendLink.rel = 'noopener noreferrer';
+              configureWhatsAppLink(sendLink, contact, origin);
               sendLink.textContent = contact.sent_at !== null ? T.resend : T.send;
               sendLink.addEventListener('click', () => {
-                fetch(`/api/tickets/${encodeURIComponent(contact.ticket_id)}/sent`, {
-                  method: 'POST',
-                  keepalive: true,
-                }).then(() => loadState()).catch(() => {});
+                markContactSentOptimistic(contact);
               });
               actions.appendChild(sendLink);
             }
@@ -811,7 +951,6 @@
           }
         }
 
-        const s = state.summary;
         document.getElementById('stat-contacts').textContent = String(s.total_contacts);
         document.getElementById('stat-enabled').textContent = String(s.enabled_contacts);
         document.getElementById('stat-tickets').textContent = String(s.total_tickets);
