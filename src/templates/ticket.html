@@ -3,112 +3,405 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Ticket</title>
+  <title>Gratta e Vinci · San Maurizio Nebbo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Fredoka:wght@500;600;700&family=Permanent+Marker&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; }
 
     html, body {
       margin: 0;
       height: 100%;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0f172a;
-      color: #f8fafc;
+      background: #14191f;
+      font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
     }
 
     main {
       min-height: 100%;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 1.5rem;
-      gap: 1.25rem;
+      padding: 16px;
     }
 
-    .ticket-frame {
+    .ticket-stage {
+      width: 360px;
+      height: 540px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .ticket-card {
       position: relative;
-      width: min(82vw, 340px);
-      aspect-ratio: 1 / 1;
-      border-radius: 18px;
+      width: 360px;
+      height: 540px;
       overflow: hidden;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      border-radius: 22px;
+      background: repeating-linear-gradient(
+        90deg,
+        #0f7f45 0px,
+        #0f7f45 45px,
+        #0c6d3a 45px,
+        #0c6d3a 90px
+      );
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.5);
       user-select: none;
       -webkit-user-select: none;
+      transform-origin: center center;
     }
 
-    .ticket-result {
+    /* Layer 1: Revealed background crossfade */
+    .bg-revealed {
       position: absolute;
       inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
+      opacity: 0;
+      transition: opacity 400ms ease;
+      pointer-events: none;
+    }
+    .ticket-card.win .bg-revealed {
+      background: linear-gradient(165deg, #ffd9ee 0%, #e6d6ff 48%, #c8f1ff 100%);
+    }
+    .ticket-card.lose .bg-revealed {
+      background:
+        repeating-linear-gradient(
+          105deg,
+          rgba(255, 255, 255, 0.07) 0px,
+          rgba(255, 255, 255, 0.07) 2px,
+          rgba(255, 255, 255, 0) 2px,
+          rgba(255, 255, 255, 0) 16px
+        ),
+        linear-gradient(180deg, #56626f 0%, #37424e 100%);
+    }
+    .ticket-card.revealed .bg-revealed {
+      opacity: 1;
+    }
+
+    /* Layer 2: Center pitch circle (only before reveal) */
+    .center-circle {
+      position: absolute;
+      left: 70px;
+      top: 100px;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.16);
+      opacity: 1;
+      transition: opacity 400ms ease;
+      pointer-events: none;
+    }
+    .ticket-card.revealed .center-circle {
+      opacity: 0;
+    }
+
+    /* Layer 3: Polaroids */
+    .polaroid {
+      position: absolute;
+      padding: 8px 8px 0 8px;
+      background: #ffffff;
+      border-radius: 3px;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+      transition: box-shadow 400ms ease;
+    }
+    .ticket-card.win.revealed .polaroid {
+      box-shadow: 0 6px 14px rgba(75, 42, 130, 0.35);
+    }
+    .ticket-card.lose.revealed .polaroid {
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+    }
+    .polaroid img {
+      display: block;
+      object-fit: cover;
+    }
+    .polaroid-caption {
+      height: 30px;
+      line-height: 30px;
       text-align: center;
-      padding: 1.5rem;
+      font-family: 'Permanent Marker', cursive;
+      font-size: 14px;
+      color: #1b2a22;
+    }
+    .polaroid-tape {
+      position: absolute;
+      top: -8px;
+      width: 44px;
+      height: 16px;
+      background: rgba(255, 226, 120, 0.85);
+    }
+    .polaroid-1 {
+      left: 14px;
+      top: 104px;
+      width: 184px;
+      transform: rotate(-4deg);
+    }
+    .polaroid-1 img {
+      width: 168px;
+      height: 126px;
+    }
+    .polaroid-1 .polaroid-tape {
+      left: 70px;
+      transform: rotate(3deg);
+    }
+    .polaroid-2 {
+      left: 214px;
+      top: 94px;
+      width: 128px;
+      transform: rotate(5deg);
+    }
+    .polaroid-2 img {
+      width: 112px;
+      height: 149px;
+    }
+    .polaroid-2 .polaroid-tape {
+      left: 42px;
+      transform: rotate(-4deg);
     }
 
-    .ticket-result.win {
-      background: linear-gradient(135deg, #fef08a 0%, #facc15 40%, #d97706 100%);
-      color: #451a03;
+    /* Layer 4: Outer stickers (win / lose only on reveal) */
+    .outer-stickers {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 400ms ease;
+      pointer-events: none;
+    }
+    .ticket-card.revealed .outer-stickers {
+      opacity: 1;
     }
 
-    .ticket-result.lose {
-      background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
-      color: #cbd5e1;
+    /* Layer 5: Header band */
+    .header-band {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 360px;
+      height: 90px;
+      background: linear-gradient(180deg, #0a5a30, #0c6d3a);
+      border-bottom: 4px solid #ffd23f;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      transition: box-shadow 400ms ease;
+    }
+    .ticket-card.win.revealed .header-band {
+      box-shadow: 0 4px 10px rgba(75, 42, 130, 0.3);
+    }
+    .ticket-card.lose.revealed .header-band {
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+    }
+    .header-crest {
+      position: absolute;
+      left: 14px;
+      top: 13px;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .header-title {
+      position: absolute;
+      left: 84px;
+      top: 14px;
+      font-family: 'Anton', Impact, sans-serif;
+      font-size: 26px;
+      line-height: 1;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .header-pill {
+      position: absolute;
+      left: 84px;
+      top: 50px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: #ffd23f;
+      color: #0b3d22;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      transform: rotate(-2deg);
     }
 
-    .ticket-result .headline {
-      font-size: clamp(2.1rem, 9vw, 2.85rem);
-      font-weight: 900;
-      letter-spacing: 0.03em;
+    /* Layer 6: Result & scratch area */
+    .scratch-box {
+      position: absolute;
+      left: 16px;
+      top: 304px;
+      width: 328px;
+      height: 190px;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+      transition: box-shadow 400ms ease;
+    }
+    .ticket-card.win.revealed .scratch-box {
+      box-shadow: 0 8px 18px rgba(75, 42, 130, 0.35);
+    }
+    .ticket-card.lose.revealed .scratch-box {
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+    }
+
+    .result-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    .result-layer.win {
+      background: linear-gradient(180deg, #bfe9ff 0%, #ffe3f4 100%);
+      box-shadow: inset 0 0 0 3px #ffffff;
+    }
+    .result-layer.lose {
+      background: linear-gradient(180deg, #2c3540 0%, #1f2730 100%);
+      box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.25);
+    }
+
+    .result-title {
+      position: absolute;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-family: 'Anton', Impact, sans-serif;
+      font-size: 40px;
+      letter-spacing: 1px;
+    }
+    .result-title.win {
+      top: 100px;
       line-height: 1.05;
-      margin: 0;
+      color: #ffffff;
+      -webkit-text-stroke: 2px #7b2cbf;
+      paint-order: stroke fill;
+      text-shadow: 0 3px 0 #5a1d99;
+    }
+    .result-title.lose {
+      top: 52px;
+      line-height: 1;
+      color: #e8eef5;
+      text-shadow: 0 3px 0 #11171d;
     }
 
-    .ticket-result .subtitle {
-      margin: 0.65rem 0 0;
-      font-size: 1rem;
+    .result-subtitle {
+      position: absolute;
+      text-align: center;
       font-weight: 600;
-      opacity: 0.85;
+    }
+    .result-subtitle.win {
+      left: 72px;
+      right: 72px;
+      top: 148px;
+      font-size: 12px;
+      color: #5a1d99;
+    }
+    .result-subtitle.lose {
+      left: 0;
+      right: 0;
+      top: 104px;
+      font-size: 13px;
+      color: #aab7c6;
     }
 
     #scratch-canvas {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
+      width: 328px;
+      height: 190px;
+      border-radius: 18px;
       touch-action: none;
       cursor: grab;
-      transition: opacity 0.4s ease;
+      transition: opacity 400ms ease;
     }
-
     #scratch-canvas:active {
       cursor: grabbing;
     }
-
     #scratch-canvas.fading {
       opacity: 0;
       pointer-events: none;
     }
 
-    .hint {
-      font-size: 0.9rem;
-      color: #94a3b8;
-      margin: 0;
-      text-align: center;
+    /* Layer 7: Footer texts */
+    .footer-left {
+      position: absolute;
+      left: 16px;
+      top: 506px;
+      font-weight: 500;
+      font-size: 11px;
+      color: #ffffff;
+      transition: color 400ms ease;
+    }
+    .footer-right {
+      position: absolute;
+      right: 16px;
+      top: 506px;
+      font-weight: 600;
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: #ffd23f;
+      transition: color 400ms ease;
+    }
+    .ticket-card.win.revealed .footer-left,
+    .ticket-card.win.revealed .footer-right {
+      color: #4b2a82;
+    }
+
+    /* Layer 8: Inner dashed border */
+    .dashed-border {
+      position: absolute;
+      inset: 6px;
+      border: 2px dashed rgba(255, 210, 63, 0.65);
+      border-radius: 17px;
+      pointer-events: none;
+      transition: border-color 400ms ease;
+    }
+    .ticket-card.win.revealed .dashed-border {
+      border-color: rgba(123, 44, 191, 0.5);
+    }
+    .ticket-card.lose.revealed .dashed-border {
+      border-color: rgba(255, 255, 255, 0.3);
     }
   </style>
 </head>
 <body>
   <main>
-    <div class="ticket-frame" id="ticket-frame">
-      <div class="ticket-result __OUTCOME_CLASS__">
-        <p class="headline">__OUTCOME_TITLE__</p>
-        <p class="subtitle">__OUTCOME_SUBTITLE__</p>
+    <div class="ticket-stage">
+      <div class="ticket-card __OUTCOME_CLASS____REVEALED_CLASS__" id="ticket-card">
+        <div class="bg-revealed"></div>
+        <div class="center-circle"></div>
+
+        <div class="polaroid polaroid-1">
+          <img src="/assets/ticket/foto1.jpg" alt="Due amici in posa davanti al muro delle scarpe da calcio">
+          <div class="polaroid-caption">I fenomeni</div>
+          <div class="polaroid-tape"></div>
+        </div>
+
+        <div class="polaroid polaroid-2">
+          <img src="/assets/ticket/foto2.jpg" alt="Ragazzo con occhiali e felpa nera al tavolo di un locale">
+          <div class="polaroid-caption">Il bomber</div>
+          <div class="polaroid-tape"></div>
+        </div>
+
+        <div class="outer-stickers">__OUTER_STICKERS__</div>
+
+        <div class="header-band">
+          <img class="header-crest" src="/assets/ticket/logo.png" alt="Logo San Maurizio Nebbo">
+          <div class="header-title">San Maurizio Nebbo</div>
+          <div class="header-pill">Gratta &amp; Vinci</div>
+        </div>
+
+        <div class="scratch-box">
+          <div class="result-layer __OUTCOME_CLASS__">__RESULT_CONTENT__</div>
+          __SCRATCH_CANVAS__
+        </div>
+
+        <div class="footer-left">Vince chi gratta. Il Nebbo non perdona.</div>
+        <div class="footer-right">__TICKET_NUMBER__</div>
+
+        <div class="dashed-border"></div>
       </div>
-      __SCRATCH_CANVAS__
     </div>
-    <p class="hint" id="hint">__HINT_TEXT__</p>
   </main>
 
   <script>
@@ -116,46 +409,162 @@
       const T = __I18N_JSON__;
       const TICKET_ID = "__TICKET_ID__";
       const isScraped = __IS_SCRAPED__;
+      const card = document.getElementById('ticket-card');
       const canvas = document.getElementById('scratch-canvas');
-      const hint = document.getElementById('hint');
+
+      function fitCard() {
+        const vw = Math.max(1, window.innerWidth - 32);
+        const vh = Math.max(1, window.innerHeight - 32);
+        const scale = Math.min(1, vw / 360, vh / 540);
+        card.style.transform = scale < 1 ? `scale(${scale})` : '';
+      }
+      fitCard();
+      window.addEventListener('resize', fitCard);
 
       if (isScraped || !canvas) {
         return;
       }
 
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const LOGICAL_W = 328;
+      const LOGICAL_H = 190;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const width = Math.max(1, Math.round(rect.width));
-      const height = Math.max(1, Math.round(rect.height));
+      canvas.width = LOGICAL_W * dpr;
+      canvas.height = LOGICAL_H * dpr;
 
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.scale(dpr, dpr);
-
-      ctx.fillStyle = '#9ca3af';
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 6;
-      for (let x = -height; x < width + height; x += 26) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + height, height);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = '#374151';
-      ctx.font = '800 20px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(T.scratch_prompt, width / 2, height / 2);
 
       let drawing = false;
       let revealed = false;
+      let hasScratched = false;
       let scrapePosted = false;
       let lastPoint = null;
       let lastCheckTime = 0;
+
+      function drawRoundedRectPath(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      function drawSoccerBall(cx, cy) {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = '#69727e';
+        ctx.fillStyle = '#69727e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 6);
+        ctx.lineTo(cx + 5, cy - 2);
+        ctx.lineTo(cx + 3, cy + 4);
+        ctx.lineTo(cx - 3, cy + 4);
+        ctx.lineTo(cx - 5, cy - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawSpacedText(text, cx, y, spacing) {
+        const chars = Array.from(text);
+        let total = 0;
+        for (let i = 0; i < chars.length; i += 1) {
+          total += ctx.measureText(chars[i]).width;
+          if (i < chars.length - 1) total += spacing;
+        }
+        let x = cx - total / 2;
+        ctx.textAlign = 'left';
+        for (let i = 0; i < chars.length; i += 1) {
+          ctx.fillText(chars[i], x, y);
+          x += ctx.measureText(chars[i]).width + spacing;
+        }
+      }
+
+      function drawFoil() {
+        if (hasScratched || revealed) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // Silver metallic 135deg gradient
+        const grad = ctx.createLinearGradient(0, 0, LOGICAL_W, LOGICAL_H);
+        grad.addColorStop(0.0, '#cfd4db');
+        grad.addColorStop(0.18, '#f7f9fc');
+        grad.addColorStop(0.36, '#aab1bb');
+        grad.addColorStop(0.52, '#eef1f5');
+        grad.addColorStop(0.70, '#98a0ab');
+        grad.addColorStop(0.86, '#dfe3e9');
+        grad.addColorStop(1.0, '#b9c0ca');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // 45deg subtle diagonal foil texture
+        for (let x = -LOGICAL_H; x < LOGICAL_W + LOGICAL_H; x += 4) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, LOGICAL_H);
+          ctx.lineTo(x + LOGICAL_H, 0);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.05)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + 2, LOGICAL_H);
+          ctx.lineTo(x + 2 + LOGICAL_H, 0);
+          ctx.stroke();
+        }
+
+        // 4 corner soccer balls (28x28 at 14px from edges -> center at 28px)
+        drawSoccerBall(28, 28);
+        drawSoccerBall(LOGICAL_W - 28, 28);
+        drawSoccerBall(28, LOGICAL_H - 28);
+        drawSoccerBall(LOGICAL_W - 28, LOGICAL_H - 28);
+
+        // "GRATTA QUI"
+        ctx.font = "44px 'Anton', Impact, sans-serif";
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+        drawSpacedText(T.scratch_prompt, LOGICAL_W / 2, 53, 3);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        drawSpacedText(T.scratch_prompt, LOGICAL_W / 2, 56, 3);
+        ctx.fillStyle = '#6a7380';
+        drawSpacedText(T.scratch_prompt, LOGICAL_W / 2, 54, 3);
+
+        // "usa una moneta o l'unghia"
+        ctx.font = "600 13px 'Fredoka', system-ui, sans-serif";
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#3f4854';
+        ctx.fillText(T.scratch_subtitle, LOGICAL_W / 2, 116);
+
+        // Inner 3px highlight border
+        drawRoundedRectPath(1.5, 1.5, LOGICAL_W - 3, LOGICAL_H - 3, 16.5);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      drawFoil();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (!hasScratched && !revealed) {
+            drawFoil();
+          }
+        }).catch(() => {});
+      }
 
       function notifyScraped() {
         if (scrapePosted) return;
@@ -169,8 +578,8 @@
       function getPoint(ev) {
         const bounds = canvas.getBoundingClientRect();
         return {
-          x: ev.clientX - bounds.left,
-          y: ev.clientY - bounds.top,
+          x: (ev.clientX - bounds.left) * (LOGICAL_W / Math.max(1, bounds.width)),
+          y: (ev.clientY - bounds.top) * (LOGICAL_H / Math.max(1, bounds.height)),
         };
       }
 
@@ -178,7 +587,7 @@
         ctx.globalCompositeOperation = 'destination-out';
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.lineWidth = 44;
+        ctx.lineWidth = 32;
 
         ctx.beginPath();
         if (lastPoint) {
@@ -195,24 +604,28 @@
       function checkRevealProgress(force) {
         if (revealed) return;
         const now = performance.now();
-        if (!force && now - lastCheckTime < 120) return;
+        if (!force && now - lastCheckTime < 150) return;
         lastCheckTime = now;
 
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const stride = canvas.width * 4;
+        const step = Math.max(1, Math.round(8 * dpr));
         let transparent = 0;
         let total = 0;
-        const step = 4 * 8;
-        for (let i = 3; i < img.length; i += step) {
-          total += 1;
-          if (img[i] < 128) {
-            transparent += 1;
+        for (let y = 0; y < canvas.height; y += step) {
+          const rowOffset = y * stride;
+          for (let x = 0; x < canvas.width; x += step) {
+            total += 1;
+            if (img[rowOffset + x * 4 + 3] < 128) {
+              transparent += 1;
+            }
           }
         }
 
-        if (total > 0 && transparent / total >= 0.5) {
+        if (total > 0 && transparent / total >= 0.55) {
           revealed = true;
+          card.classList.add('revealed');
           canvas.classList.add('fading');
-          hint.textContent = T.hint_revealed;
           canvas.addEventListener('transitionend', () => canvas.remove(), { once: true });
         }
       }
@@ -221,6 +634,7 @@
         if (revealed) return;
         ev.preventDefault();
         drawing = true;
+        hasScratched = true;
         lastPoint = null;
         canvas.setPointerCapture(ev.pointerId);
         notifyScraped();

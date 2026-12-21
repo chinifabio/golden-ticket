@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- orecchie -->
+  <path d="M38 98 L42 30 L94 66 Z" fill="#f4a64a" stroke="#5a3418" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M162 98 L158 30 L106 66 Z" fill="#f4a64a" stroke="#5a3418" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M51 80 L52 47 L80 66 Z" fill="#ffb3c1"/>
+  <path d="M149 80 L148 47 L120 66 Z" fill="#ffb3c1"/>
+  <!-- testa -->
+  <ellipse cx="100" cy="122" rx="62" ry="52" fill="#f4a64a" stroke="#5a3418" stroke-width="4"/>
+  <!-- righe -->
+  <path d="M100 72 V90 M84 76 L88 91 M116 76 L112 91" stroke="#c9741a" stroke-width="5" stroke-linecap="round"/>
+  <path d="M42 116 H58 M44 130 H60 M158 116 H142 M156 130 H140" stroke="#c9741a" stroke-width="5" stroke-linecap="round"/>
+  <!-- muso -->
+  <circle cx="88" cy="146" r="15" fill="#fff4e2"/>
+  <circle cx="112" cy="146" r="15" fill="#fff4e2"/>
+  <!-- occhi -->
+  <ellipse cx="72" cy="118" rx="10" ry="13" fill="#2b1a1a"/>
+  <ellipse cx="128" cy="118" rx="10" ry="13" fill="#2b1a1a"/>
+  <circle cx="75" cy="113" r="4" fill="#fff"/>
+  <circle cx="131" cy="113" r="4" fill="#fff"/>
+  <circle cx="70" cy="124" r="2" fill="#fff"/>
+  <circle cx="126" cy="124" r="2" fill="#fff"/>
+  <circle cx="56" cy="138" r="8" fill="#ff9bb0" opacity="0.7"/>
+  <circle cx="144" cy="138" r="8" fill="#ff9bb0" opacity="0.7"/>
+  <!-- naso e bocca -->
+  <path d="M93 136 H107 L100 145 Z" fill="#ff7a95" stroke="#5a3418" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M100 145 V150 M100 150 Q92 158 85 152 M100 150 Q108 158 115 152" fill="none" stroke="#5a3418" stroke-width="3" stroke-linecap="round"/>
+  <!-- baffi -->
+  <path d="M16 142 L50 144 M14 156 L48 152 M184 142 L150 144 M186 156 L152 152" stroke="#5a3418" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

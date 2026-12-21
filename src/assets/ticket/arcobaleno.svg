@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160">
+  <g fill="none" stroke-width="12">
+    <path d="M32 150 A118 118 0 0 1 268 150" stroke="#ff4d4d"/>
+    <path d="M44 150 A106 106 0 0 1 256 150" stroke="#ff9f1c"/>
+    <path d="M56 150 A94 94 0 0 1 244 150" stroke="#ffe14d"/>
+    <path d="M68 150 A82 82 0 0 1 232 150" stroke="#3ecf6e"/>
+    <path d="M80 150 A70 70 0 0 1 220 150" stroke="#3aa0ff"/>
+    <path d="M92 150 A58 58 0 0 1 208 150" stroke="#9b5de5"/>
+  </g>
+  <!-- nuvole -->
+  <g fill="#fff">
+    <circle cx="40" cy="144" r="15"/>
+    <circle cx="62" cy="134" r="21"/>
+    <circle cx="86" cy="144" r="15"/>
+    <rect x="26" y="142" width="74" height="18" rx="9"/>
+    <circle cx="214" cy="144" r="15"/>
+    <circle cx="238" cy="134" r="21"/>
+    <circle cx="260" cy="144" r="15"/>
+    <rect x="200" y="142" width="74" height="18" rx="9"/>
+  </g>
+</svg>

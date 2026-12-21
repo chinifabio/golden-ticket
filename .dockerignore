@@ -6,4 +6,5 @@ prefill.json
 *.db-wal
 *.db-shm
 tailscale/
+design/
 docker-compose.yml

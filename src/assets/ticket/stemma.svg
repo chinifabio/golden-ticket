@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 150">
+  <defs>
+    <clipPath id="s"><path d="M8 8 H112 V76 C112 112 86 134 60 144 C34 134 8 112 8 76 Z"/></clipPath>
+  </defs>
+  <path d="M8 8 H112 V76 C112 112 86 134 60 144 C34 134 8 112 8 76 Z" fill="#0b6b3a"/>
+  <g clip-path="url(#s)">
+    <rect x="8" y="8" width="104" height="30" fill="#ffd23f"/>
+    <rect x="34" y="38" width="26" height="110" fill="#0e7c43"/>
+    <rect x="86" y="38" width="26" height="110" fill="#0e7c43"/>
+    <ellipse cx="34" cy="126" rx="24" ry="8" fill="#fff" opacity="0.88"/>
+    <ellipse cx="86" cy="130" rx="26" ry="8" fill="#fff" opacity="0.88"/>
+    <ellipse cx="60" cy="138" rx="30" ry="7" fill="#fff" opacity="0.7"/>
+  </g>
+  <text x="60" y="31" text-anchor="middle" font-family="Impact, 'Arial Black', Anton, sans-serif" font-weight="900" font-size="22" fill="#0b3d22" letter-spacing="2">SMN</text>
+  <circle cx="60" cy="80" r="26" fill="#fff" stroke="#10241a" stroke-width="3"/>
+  <polygon points="60,67 71,75 67,88 53,88 49,75" fill="#10241a"/>
+  <path d="M60 67 V56 M71 75 L82 71 M67 88 L74 97 M53 88 L46 97 M49 75 L38 71" stroke="#10241a" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M8 8 H112 V76 C112 112 86 134 60 144 C34 134 8 112 8 76 Z" fill="none" stroke="#ffd23f" stroke-width="6" stroke-linejoin="round"/>
+</svg>

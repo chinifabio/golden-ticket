@@ -81,7 +81,7 @@ pub struct AdminStrings {
 #[derive(Serialize)]
 pub struct TicketStrings {
     pub scratch_prompt: &'static str,
-    pub hint_revealed: &'static str,
+    pub scratch_subtitle: &'static str,
 }
 
 impl Lang {
@@ -237,11 +237,11 @@ impl Lang {
         match self {
             Lang::It => TicketStrings {
                 scratch_prompt: "GRATTA QUI",
-                hint_revealed: "Ticket svelato!",
+                scratch_subtitle: "usa una moneta o l'unghia",
             },
             Lang::En => TicketStrings {
                 scratch_prompt: "SCRATCH HERE",
-                hint_revealed: "Ticket revealed!",
+                scratch_subtitle: "use a coin or your fingernail",
             },
         }
     }
@@ -252,19 +252,14 @@ impl Lang {
 
     pub fn outcome_copy(self, is_winner: bool) -> (&'static str, &'static str, &'static str) {
         match (self, is_winner) {
-            (Lang::It, true) => ("win", "HAI VINTO!", "Ticket vincente"),
-            (Lang::It, false) => ("lose", "HAI PERSO", "Ritenta la prossima volta"),
-            (Lang::En, true) => ("win", "YOU WIN!", "Winning ticket"),
-            (Lang::En, false) => ("lose", "YOU LOSE", "Better luck next time"),
-        }
-    }
-
-    pub fn ticket_hint(self, is_scraped: bool) -> &'static str {
-        match (self, is_scraped) {
-            (Lang::It, true) => "Già grattato!",
-            (Lang::It, false) => "Gratta il riquadro grigio per scoprire il tuo ticket.",
-            (Lang::En, true) => "Already scratched!",
-            (Lang::En, false) => "Scratch the gray square to reveal your ticket.",
+            (Lang::It, true) => ("win", "HAI VINTO!", "Gloria eterna per il Nebbo!"),
+            (Lang::It, false) => (
+                "lose",
+                "NON HAI VINTO",
+                "Ritenta, sarai più fortunato (forse).",
+            ),
+            (Lang::En, true) => ("win", "YOU WIN!", "Eternal glory for Nebbo!"),
+            (Lang::En, false) => ("lose", "YOU LOSE", "Better luck next time (maybe)."),
         }
     }
 

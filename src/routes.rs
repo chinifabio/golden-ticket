@@ -8,6 +8,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::assets;
 use crate::auth;
 use crate::config::Config;
 use crate::db::{ContactWithTicket, Db, DbError, TicketSummary};
@@ -91,6 +92,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(root_redirect))
         .route("/health", get(health_check))
+        .route("/assets/ticket/{name}", get(serve_ticket_asset))
         .route("/ticket/{id}", get(get_ticket_page).post(scrape_ticket))
         .merge(admin_routes)
         .layer(middleware::from_fn_with_state(
@@ -293,6 +295,100 @@ async fn get_winner(State(state): State<AppState>, headers: HeaderMap) -> Respon
     }
 }
 
+async fn serve_ticket_asset(Path(name): Path<String>) -> Response {
+    match assets::get_ticket_asset(&name) {
+        Some((content_type, bytes)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    }
+}
+
+fn format_ticket_number(ticket_id: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in ticket_id.bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let num = (hash % 999_999) + 1;
+    format!("N° {num:06}")
+}
+
+fn build_outer_stickers(is_winner: bool) -> &'static str {
+    if is_winner {
+        concat!(
+            r#"<img src="/assets/ticket/unicorno.svg" alt="" style="position:absolute;left:290px;top:96px;width:54px;height:54px;transform:rotate(8deg)">"#,
+            r#"<img src="/assets/ticket/gattino-arancione.svg" alt="" style="position:absolute;left:150px;top:228px;width:54px;height:54px;transform:rotate(-8deg)">"#,
+            r#"<img src="/assets/ticket/gattino-grigio.svg" alt="" style="position:absolute;left:0px;top:238px;width:44px;height:44px;transform:rotate(10deg)">"#,
+            r#"<img src="/assets/ticket/arcobaleno.svg" alt="" style="position:absolute;left:222px;top:266px;width:66px;height:35px">"#,
+            r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:200px;top:98px;width:22px;height:22px">"#,
+            r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:324px;top:284px;width:20px;height:20px">"#,
+            r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:124px;top:282px;width:18px;height:18px">"#,
+        )
+    } else {
+        concat!(
+            r#"<img src="/assets/ticket/triste-broncio.svg" alt="" style="position:absolute;left:290px;top:96px;width:54px;height:54px;transform:rotate(8deg)">"#,
+            r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:150px;top:228px;width:54px;height:54px;transform:rotate(-8deg)">"#,
+            r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:0px;top:238px;width:44px;height:44px;transform:rotate(10deg)">"#,
+            r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:226px;top:268px;width:34px;height:34px;transform:rotate(-6deg)">"#,
+            r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:200px;top:98px;width:22px;height:22px">"#,
+            r#"<img src="/assets/ticket/triste-broncio.svg" alt="" style="position:absolute;left:324px;top:284px;width:20px;height:20px">"#,
+            r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:124px;top:282px;width:18px;height:18px">"#,
+        )
+    }
+}
+
+fn build_result_content(is_winner: bool, title: &str, subtitle: &str) -> String {
+    if is_winner {
+        format!(
+            concat!(
+                r#"<img src="/assets/ticket/arcobaleno.svg" alt="" style="position:absolute;left:54px;top:16px;width:220px;height:117px">"#,
+                r#"<img src="/assets/ticket/gattino-grigio.svg" alt="" style="position:absolute;left:4px;top:6px;width:46px;height:46px;transform:rotate(-8deg)">"#,
+                r#"<img src="/assets/ticket/unicorno.svg" alt="" style="position:absolute;right:4px;top:6px;width:46px;height:46px;transform:scaleX(-1) rotate(-8deg)">"#,
+                r#"<img src="/assets/ticket/unicorno.svg" alt="" style="position:absolute;left:4px;top:112px;width:70px;height:70px;transform:rotate(-6deg)">"#,
+                r#"<img src="/assets/ticket/gattino-arancione.svg" alt="" style="position:absolute;right:4px;top:112px;width:70px;height:70px;transform:rotate(6deg)">"#,
+                r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:58px;top:62px;width:16px;height:16px">"#,
+                r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:262px;top:58px;width:16px;height:16px">"#,
+                r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:78px;top:168px;width:14px;height:14px">"#,
+                r#"<img src="/assets/ticket/stella.svg" alt="" style="position:absolute;left:236px;top:168px;width:14px;height:14px">"#,
+                r#"<div class="result-title win">{title}</div>"#,
+                r#"<div class="result-subtitle win">{subtitle}</div>"#,
+            ),
+            title = title,
+            subtitle = subtitle,
+        )
+    } else {
+        format!(
+            concat!(
+                r#"<img src="/assets/ticket/triste-broncio.svg" alt="" style="position:absolute;left:12px;top:10px;width:28px;height:28px">"#,
+                r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:68px;top:10px;width:28px;height:28px">"#,
+                r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:124px;top:10px;width:28px;height:28px">"#,
+                r#"<img src="/assets/ticket/triste-broncio.svg" alt="" style="position:absolute;left:180px;top:10px;width:28px;height:28px">"#,
+                r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:236px;top:10px;width:28px;height:28px">"#,
+                r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:292px;top:10px;width:28px;height:28px">"#,
+                r#"<div class="result-title lose">{title}</div>"#,
+                r#"<div class="result-subtitle lose">{subtitle}</div>"#,
+                r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:14px;top:130px;width:52px;height:52px;transform:rotate(-6deg)">"#,
+                r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:76px;top:130px;width:52px;height:52px;transform:rotate(4deg)">"#,
+                r#"<img src="/assets/ticket/triste-broncio.svg" alt="" style="position:absolute;left:138px;top:130px;width:52px;height:52px;transform:rotate(-3deg)">"#,
+                r#"<img src="/assets/ticket/triste-sudore.svg" alt="" style="position:absolute;left:200px;top:130px;width:52px;height:52px;transform:rotate(6deg)">"#,
+                r#"<img src="/assets/ticket/triste-pianto.svg" alt="" style="position:absolute;left:262px;top:130px;width:52px;height:52px;transform:rotate(-5deg)">"#,
+            ),
+            title = title,
+            subtitle = subtitle,
+        )
+    }
+}
+
 async fn get_ticket_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -305,21 +401,26 @@ async fn get_ticket_page(
             let (outcome_class, outcome_title, outcome_subtitle) =
                 lang.outcome_copy(ticket.is_winner);
             let is_scraped = ticket.scraped_at.is_some();
+            let revealed_class = if is_scraped { " revealed" } else { "" };
             let scratch_canvas = if is_scraped {
                 ""
             } else {
                 r#"<canvas id="scratch-canvas"></canvas>"#
             };
-            let hint_text = lang.ticket_hint(is_scraped);
+            let ticket_number = format_ticket_number(&ticket.id);
+            let outer_stickers = build_outer_stickers(ticket.is_winner);
+            let result_content =
+                build_result_content(ticket.is_winner, outcome_title, outcome_subtitle);
 
             let html = TICKET_HTML
                 .replace("__LANG__", lang.code())
                 .replace("__I18N_JSON__", &lang.ticket_strings_json())
                 .replace("__OUTCOME_CLASS__", outcome_class)
-                .replace("__OUTCOME_TITLE__", outcome_title)
-                .replace("__OUTCOME_SUBTITLE__", outcome_subtitle)
+                .replace("__REVEALED_CLASS__", revealed_class)
+                .replace("__TICKET_NUMBER__", &ticket_number)
+                .replace("__OUTER_STICKERS__", outer_stickers)
+                .replace("__RESULT_CONTENT__", &result_content)
                 .replace("__SCRATCH_CANVAS__", scratch_canvas)
-                .replace("__HINT_TEXT__", hint_text)
                 .replace("__TICKET_ID__", &ticket.id)
                 .replace("__IS_SCRAPED__", if is_scraped { "true" } else { "false" });
 
@@ -431,10 +532,15 @@ mod tests {
             req.push_str(body_bytes);
 
             stream.write_all(req.as_bytes()).expect("write");
-            let mut raw = String::new();
-            stream.read_to_string(&mut raw).expect("read");
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).expect("read");
 
-            let (head, resp_body) = raw.split_once("\r\n\r\n").expect("http response separator");
+            let sep = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .expect("http response separator");
+            let head = String::from_utf8_lossy(&raw[..sep]);
+            let resp_body = String::from_utf8_lossy(&raw[sep + 4..]).into_owned();
             let status_line = head.lines().next().expect("status line");
             let status: u16 = status_line
                 .split_whitespace()
@@ -446,7 +552,7 @@ mod tests {
             HttpResp {
                 status,
                 headers: head.to_lowercase(),
-                body: resp_body.to_string(),
+                body: resp_body,
             }
         })
         .await
@@ -554,15 +660,35 @@ mod tests {
         assert_eq!(win_page.status, 200);
         assert!(win_page.headers.contains("cache-control: no-store"));
         assert!(win_page.body.contains("HAI VINTO!"));
-        assert!(!win_page.body.to_lowercase().contains("golden ticket"));
+        assert!(win_page.body.contains("San Maurizio Nebbo"));
+        assert!(win_page.body.contains("N° "));
+        assert!(win_page.body.contains("unicorno.svg"));
+        assert!(!win_page.body.contains("triste-broncio.svg"));
         assert!(win_page.body.contains("const isScraped = false;"));
         assert!(win_page.body.contains("id=\"scratch-canvas\""));
+        assert!(win_page.body.contains("class=\"ticket-card win\""));
 
         let lose_page = send_request(addr, "GET", &format!("/ticket/{loser_tid}"), None, None).await;
         assert_eq!(lose_page.status, 200);
-        assert!(lose_page.body.contains("HAI PERSO"));
-        assert!(!lose_page.body.to_lowercase().contains("golden ticket"));
+        assert!(lose_page.body.contains("NON HAI VINTO"));
+        assert!(lose_page.body.contains("triste-broncio.svg"));
+        assert!(!lose_page.body.contains("unicorno.svg"));
         assert!(lose_page.body.contains("const isScraped = false;"));
+        assert!(lose_page.body.contains("class=\"ticket-card lose\""));
+
+        // Embedded ticket assets served publicly with immutable caching
+        let foto1 = send_request(addr, "GET", "/assets/ticket/foto1.jpg", None, None).await;
+        assert_eq!(foto1.status, 200);
+        assert!(foto1.headers.contains("content-type: image/jpeg"));
+        assert!(foto1.headers.contains("immutable"));
+
+        let logo = send_request(addr, "GET", "/assets/ticket/logo.png", None, None).await;
+        assert_eq!(logo.status, 200);
+        assert!(logo.headers.contains("content-type: image/png"));
+
+        let missing_asset =
+            send_request(addr, "GET", "/assets/ticket/missing.png", None, None).await;
+        assert_eq!(missing_asset.status, 404);
 
         // 9. Public POST /ticket/{id} marks scraped idempotently; reload skips canvas
         let scrape1 = send_request(addr, "POST", &format!("/ticket/{winner_tid}"), None, None).await;
@@ -575,6 +701,7 @@ mod tests {
         assert_eq!(win_page_after.status, 200);
         assert!(win_page_after.body.contains("HAI VINTO!"));
         assert!(win_page_after.body.contains("const isScraped = true;"));
+        assert!(win_page_after.body.contains("class=\"ticket-card win revealed\""));
         assert!(!win_page_after.body.contains("<canvas id=\"scratch-canvas\">"));
 
         let state_after_scrape =
